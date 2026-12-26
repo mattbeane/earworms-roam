@@ -4,11 +4,14 @@
 // history as a step like any other. It checks no caller (the things layer and the library's admission do).
 
 import {
+	arr,
+	evolveTable,
 	type FacetHost,
 	int,
 	json,
 	method,
 	nullable,
+	num,
 	obj,
 	type PiRoamPrincipal,
 	type Static,
@@ -17,7 +20,7 @@ import {
 	type Tx,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { Opened, Score, SongId } from "./contract.ts";
+import { Clef, Note, Opened, Score, Section, SongId } from "./contract.ts";
 import { earwormsPlugin } from "./plugin.ts";
 
 /** How many steps back a song keeps. */
@@ -62,19 +65,50 @@ const Bound = earwormsPlugin.table("bound", {
 	key: ["thing"],
 });
 
+/** A score as version 1 of the tables kept it: a recording lay on its bars, with no `offset`. */
+const ScoreV1 = obj({
+	title: str(),
+	bpm: num(),
+	bars: int(),
+	sections: arr(Section),
+	parts: arr(
+		obj({
+			clef: Clef,
+			name: str(),
+			clips: arr(obj({ audio: str(), at: int(), start: int(), bars: int() })),
+			notes: arr(Note),
+		}),
+	),
+});
+
+/** Version 2 of a kept score: every recording has an `offset`. Old ones read as they were, on their bars. */
+const KeptScore = json(Score, {
+	version: 2,
+	migrate: (old) => {
+		const score = old as Static<typeof ScoreV1>;
+		return {
+			...score,
+			parts: score.parts.map((part) => ({ ...part, clips: part.clips.map((clip) => ({ ...clip, offset: 0 })) })),
+		};
+	},
+});
+
 /** One row per song: the score as last known, and how many steps there are each way. */
-const Heads = earwormsPlugin.table("heads", {
+export const HeadsV1 = earwormsPlugin.table("heads", {
 	version: 1,
-	columns: { song: str(), revision: str(), score: json(Score, { version: 1 }), undo: int(), redo: int() },
+	columns: { song: str(), revision: str(), score: json(ScoreV1, { version: 1 }), undo: int(), redo: int() },
 	key: ["song"],
 });
 
+const Heads = evolveTable(HeadsV1, (t) => t.json("score", KeptScore));
+
 /** The steps: number `n` of a way, the highest the next to take. */
-const Steps = earwormsPlugin.table("steps", {
+export const StepsV1 = earwormsPlugin.table("steps", {
 	version: 1,
-	columns: { song: str(), way: str(), n: int(), label: str(), score: json(Score, { version: 1 }) },
+	columns: { song: str(), way: str(), n: int(), label: str(), score: json(ScoreV1, { version: 1 }) },
 	key: ["song", "way", "n"],
 });
+const Steps = evolveTable(StepsV1, (t) => t.json("score", KeptScore));
 
 const Places = earwormsPlugin.table("places", {
 	version: 1,

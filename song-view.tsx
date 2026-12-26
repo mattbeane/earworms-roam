@@ -13,7 +13,9 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { BAR, type Mode, type Song, type SongKind } from "./contract.ts";
+import { useFirstNoteDrag } from "./drag.ts";
 import { messages } from "./messages.ts";
+import { placeName } from "./music.ts";
 import { type Bars, Player, type Sound } from "./player.ts";
 import styles from "./song.module.css";
 import { useTaps } from "./taps.ts";
@@ -105,9 +107,20 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 		else if (bar >= bars.from && bar <= bars.to) setPicked(null);
 		else setPicked({ from: Math.min(bars.from, bar), to: Math.max(bars.to, bar) });
 	};
+	const drag = useFirstNoteDrag(
+		write === undefined
+			? undefined
+			: (part, to) => {
+					const op = "move_voice" as const;
+					const at = { bar: Math.floor(to / BAR) + 1, at: to % BAR };
+					const label = t("moved", score.parts[part]!.name, placeName(to)).slice(0, 80);
+					void action.run((ctx) => write.edit({ revision, label, ops: [{ op, voice: part + 1, to: at }] }, ctx));
+				},
+	);
+	const { spot } = drag;
 	/** Left and Right pick the bar before or after. */
 	const onKey = ({ key }: React.KeyboardEvent) => {
-		if (key === "Escape") setPicked(null);
+		if (key === "Escape" && !drag.cancel()) setPicked(null);
 		if (key !== "ArrowLeft" && key !== "ArrowRight") return;
 		const bar = (bars?.from ?? -1) + (key === "ArrowRight" ? 1 : -1);
 		if (bar >= 0 && bar < score.bars) setPicked({ from: bar, to: bar });
@@ -193,7 +206,11 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 							ref={staff}
 							data-long={long || undefined}
 							aria-label={t("pickBars")}
+							data-movable={write !== undefined || undefined}
+							data-dragging={spot !== null || undefined}
+							{...drag.handlers}
 							onClick={(event) => {
+								if (drag.wasDrag()) return;
 								const bar = (event.target as Element).closest<SVGElement>("[data-bar]")?.dataset.bar;
 								if (bar !== undefined) pick(Number(bar));
 							}}
@@ -203,6 +220,12 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 							style={long ? undefined : { inlineSize: `${Math.round(width * 0.55)}px` }}
 						/>
 					</div>
+					{spot === null ? null : (
+						<div className={styles.spot} data-earworms-spot={spot.start} style={{ left: spot.x, top: spot.y }}>
+							{t("startsAt", Math.floor(spot.start / BAR) + 1, beatName(spot.start % BAR))}
+						</div>
+					)}
+					{write === undefined ? null : <Text className={styles.meter}>{t("dragFirst")}</Text>}
 				</>
 			)}
 			{long ? (
@@ -272,6 +295,11 @@ function Tempo({ song, write }: { readonly song: Ready; readonly write: NonNulla
 			<ErrorLine text={action.error} />
 		</div>
 	);
+}
+
+/** Where in a bar, as it is counted aloud: 6 is `2 &`. */
+function beatName(at: number): string {
+	return `${Math.floor(at / 4) + 1}${["", " e", " &", " a"][at % 4]}`;
 }
 
 /** Whether this page can reach Earworms' own page, which answers on the engine's machine alone (not to a phone). */

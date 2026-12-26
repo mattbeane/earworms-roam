@@ -71,6 +71,9 @@ function apply(score: Score, op: Op): void {
 			if (score.parts.length >= VOICES_MAX) throw new EditRefused(`A song holds ${VOICES_MAX} voices at most.`);
 			score.parts.push({ clef: op.clef ?? "auto", name: op.name, clips: [], notes: op.notes.map(noteOf) });
 			return;
+		case "move_voice":
+			moveVoice(score, voiceAt(score, op.voice), startOf(op.to));
+			return;
 		case "remove_voice":
 			voiceAt(score, op.voice);
 			score.parts.splice(op.voice - 1, 1);
@@ -155,6 +158,22 @@ function before(score: Score, bar: number | undefined): number {
 	if (bar === undefined) return score.bars;
 	if (bar > score.bars + 1) throw new EditRefused(`There is no bar ${bar}: the song has ${score.bars}.`);
 	return bar - 1;
+}
+
+/** Moves `part` so that its first note starts at `start`, its recordings with it; the song grows if it has to. */
+function moveVoice(score: Score, part: Part, start: number): void {
+	const [first] = part.notes;
+	if (first === undefined) throw new EditRefused(`${part.name} has no notes to move.`);
+	const by = start - first.start;
+	for (const note of part.notes) note.start += by;
+	const bars = Math.max(score.bars, ...part.notes.map((note) => Math.ceil((note.start + note.length) / BAR)));
+	if (bars > BARS_MAX) throw new EditRefused(`A song is ${BARS_MAX} bars at most.`);
+	for (const clip of part.clips) {
+		clip.offset += by;
+		// A recording that ran to the end of the song still does.
+		if (clip.at + clip.bars === score.bars) clip.bars += bars - score.bars;
+	}
+	score.bars = bars;
 }
 
 /** Makes room: `count` empty bars before bar `at`. A note held over that barline is cut there, a recording split. */

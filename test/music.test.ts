@@ -21,7 +21,7 @@ const FOUR: Score = {
 		{
 			clef: "auto",
 			name: "Lead",
-			clips: [{ audio: take, at: 0, start: 0, bars: 4 }],
+			clips: [{ audio: take, at: 0, start: 0, bars: 4, offset: 0 }],
 			notes: [60, 62, 64, 65].map((pitch, i) => ({ pitch, start: i * 16, length: 16, word: String(i + 1) })),
 		},
 	],
@@ -130,6 +130,26 @@ describe("bars", () => {
 			{ op: "set_section", bar: 4, name: "" },
 		]);
 		assert.equal(form(named), "Intro@0 Bridge@2");
+	});
+});
+
+describe("a voice", () => {
+	it("moves whole by its first note, its recording along, and back to where it was", () => {
+		const roomy = structuredClone(FOUR);
+		roomy.parts[0]!.notes.at(-1)!.length = 8;
+		const later = edited(roomy, [{ op: "move_voice", voice: 1, to: { bar: 1, at: 2 } }]);
+		assert.deepEqual(
+			later.parts[0]!.notes.map(({ start }) => start),
+			[2, 18, 34, 50],
+		);
+		assert.deepEqual([later.bars, later.parts[0]!.clips[0]!.offset], [4, 2]);
+		assert.deepEqual(edited(later, [{ op: "move_voice", voice: 1, to: { bar: 1, at: 0 } }]), roomy);
+	});
+	it("makes the song longer when it has to, and leaves the other voices", () => {
+		const next = edited(FOUR, [{ op: "move_voice", voice: 1, to: { bar: 1, at: 2 } }]);
+		assert.deepEqual([next.bars, clips(next)], [5, "0<0+5"]);
+		const two = after({ op: "move_voice", voice: 1, to: { bar: 1, at: 4 } });
+		assert.deepEqual(two.parts[1], SONG.parts[1]);
 	});
 });
 

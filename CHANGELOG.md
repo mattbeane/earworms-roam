@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0]
+
+- Drag a voice's first note to the beat it belongs on: the rest follows, recording and all. Pi can do it too (`move_voice`).
+- Kept undo histories move to version 2, once: 0.2.0 can't open them afterwards.
+
 ## [0.2.0]
 
 - Earworms on Home: sing, drop recordings or type a line, and every scrap becomes a song.

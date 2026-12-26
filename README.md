@@ -22,6 +22,9 @@ along to the recording and press **Draft it again**, or tell Pi the tempo.
 **Voices** plays your recordings as you sang them. While it loops, an edit is heard from the same place. In **Workshop** Pi
 hands the music back to you; in **Speedrun** it runs with the idea.
 
+**Starts on the wrong beat?** Drag a voice's first note to where it belongs. Its other notes and its recording come along, and
+the song grows if it has to. Undo takes it back.
+
 **Versions.** Pi tries alternatives as versions, each in a tab of its own. **Keep this version** makes the first song go
 that way, as one step you can undo.
 

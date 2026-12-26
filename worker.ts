@@ -48,6 +48,8 @@ const INSTRUCTIONS = [
 		"the same keys sound, so say what instrument you mean in its name.",
 	"A sung voice keeps its recording as sung; edits to its notes are heard in Keys. Never replace a sung voice's notes with " +
 		"an invention of yours unless asked; add a voice.",
+	"A melody that starts on the wrong beat: move_voice puts its first note where it belongs and takes the rest and the " +
+		"recording along. Never move its notes one by one: they would leave the voice behind.",
 	"A song drafted from a recording is a guess: pitches near right, rhythm as good as its tempo. If it reads wrong, the " +
 		"tempo is probably half, double or off: ask them for it (or how it counts in) and redraft before fixing notes. " +
 		"Redraft replaces that voice's notes, so do it before editing them.",

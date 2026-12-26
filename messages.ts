@@ -30,6 +30,10 @@ export const messages = earwormsPlugin.messages({
 		mute: (name: string) => `Mute ${name}`,
 		unmute: (name: string) => `Unmute ${name}`,
 		someBars: (from: number, to: number) => (from === to ? `Bar ${from}` : `Bars ${from} to ${to}`),
+		dragFirst: "Drag a voice's first note to the beat it belongs on, and the rest follows, recording and all.",
+		startsAt: (bar: number, beat: string) => `Starts in bar ${bar}, on ${beat}`,
+		/** An edit's name in the history. */
+		moved: (name: string, place: string) => `start ${name} at ${place}`,
 		wholeSong: "Whole song",
 		pickBars: "Click a bar to play only that one, then another to play up to it.",
 		tap: "Tap the tempo",

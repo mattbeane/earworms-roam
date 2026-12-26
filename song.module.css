@@ -87,6 +87,39 @@
 	cursor: pointer;
 }
 
+/* A voice's first note, which takes the whole voice along. */
+.staff[data-movable] [class~="note"][data-index="0"] {
+	pointer-events: bounding-box;
+	cursor: grab;
+	touch-action: none;
+}
+
+.staff[data-movable][data-dragging],
+.staff[data-dragging] * {
+	cursor: grabbing;
+}
+
+.spot {
+	position: fixed;
+	z-index: 1;
+	pointer-events: none;
+	translate: -50% -100%;
+	padding: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-small);
+	border-radius: var(--semantic-dimension-space-gap-x-small);
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-primary, Canvas);
+	white-space: nowrap;
+}
+
+.spot::after {
+	content: "";
+	position: absolute;
+	inset-block-start: 100%;
+	inset-inline-start: 50%;
+	block-size: 3.5rem;
+	border-inline-start: 2px solid var(--semantic-color-text-message-sender-2);
+}
+
 .staff [data-picked] {
 	color: var(--semantic-color-text-message-sender-1);
 	fill: currentColor;

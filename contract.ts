@@ -46,8 +46,9 @@ export const Clef = oneOf("auto", "treble", "alto", "tenor", "bass");
 export const Note = obj({ pitch: int(), start: int(), length: int(), word: str() });
 export type Note = Static<typeof Note>;
 
-/** Whole bars of a recording: `bars` of them from bar `start` of the take, heard at bar `at` of the song (from 0). */
-export const Clip = obj({ audio: str(), at: int(), start: int(), bars: int() });
+/** Whole bars of a recording: `bars` of them from bar `start` of the take, heard at bar `at` of the song (from 0). The
+ * take itself lies `offset` sixteenths later than its own bars say: one whose singer comes in on the and of 1. */
+export const Clip = obj({ audio: str(), at: int(), start: int(), bars: int(), offset: int() });
 export type Clip = Static<typeof Clip>;
 
 /** A voice as the engine stores it; one with clips was sung. */
@@ -157,6 +158,14 @@ export const Op = union([
 		),
 	}),
 	obj({ op: lit("add_voice"), name: Name, clef: opt(Clef), notes: VoiceNotes }),
+	obj({
+		op: lit("move_voice"),
+		voice: Voice,
+		to: described(
+			obj({ bar: Bar, at: At }),
+			"Where the voice's first note goes; its other notes and its recordings move along, the song longer if need be",
+		),
+	}),
 	obj({ op: lit("remove_voice"), voice: Voice }),
 	obj({ op: lit("rename_voice"), voice: Voice, name: Name }),
 	obj({ op: lit("set_clef"), voice: Voice, clef: Clef }),

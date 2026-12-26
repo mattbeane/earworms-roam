@@ -39,7 +39,7 @@ export const TAKE = `${"a".repeat(32)}.wav`;
 export const SUNG: Score = {
 	...SONG,
 	parts: SONG.parts.map((part, i) =>
-		i === 0 ? { ...part, clips: [{ audio: TAKE, at: 0, start: 0, bars: 1 }] } : part,
+		i === 0 ? { ...part, clips: [{ audio: TAKE, at: 0, start: 0, bars: 1, offset: 0 }] } : part,
 	),
 };
 

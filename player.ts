@@ -121,9 +121,10 @@ export class Player {
 					const bar = context.sampleRate * BAR * tick;
 					for (const clip of clips) {
 						const take = (await this.#load(context, clip.audio)).getChannelData(0);
-						const [from, to] = [Math.round(clip.start * bar), Math.round(clip.at * bar)];
+						const late = clip.offset * context.sampleRate * tick;
+						const [from, to] = [Math.round(clip.start * bar - late), Math.round(clip.at * bar)];
 						const count = Math.min(Math.round(clip.bars * bar), take.length - from, out.length - to);
-						for (let j = 0; j < count; j++) out[to + j]! += take[from + j]! * 0.72;
+						for (let j = Math.max(0, -from); j < count; j++) out[to + j]! += take[from + j]! * 0.72;
 					}
 				}
 				if (sound !== "takes" || clips.length === 0) {

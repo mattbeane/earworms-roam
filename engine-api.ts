@@ -173,7 +173,7 @@ function scoreOf({ title, bpm, bars, sections, parts }: Score): Score {
 		parts: parts.map(({ clef, name, clips, notes }) => ({
 			clef,
 			name,
-			clips: clips.map(({ audio, at, start, bars: length }) => ({ audio, at, start, bars: length })),
+			clips: clips.map(({ audio, at, start, bars: length, offset }) => ({ audio, at, start, bars: length, offset })),
 			notes: notes.map(({ pitch, start, length, word }) => ({ pitch, start, length, word })),
 		})),
 	};

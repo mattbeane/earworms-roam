@@ -8,7 +8,7 @@ import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/
 import { SongKind } from "../contract.ts";
 import { earwormsPlugin } from "../plugin.ts";
 import earwormsServer from "../server.ts";
-import { type Engine, realEngine, SONG } from "./real-engine.ts";
+import { type Engine, realEngine, SONG, SUNG } from "./real-engine.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -59,6 +59,19 @@ it("edits the engine's score, and undo and redo put back exactly what was", asyn
 		assert.equal((await engine.score()).score.parts[0]!.notes[0]!.pitch, 52);
 		await ref.undo!({}, ctx);
 		assert.deepEqual(await ref.undo!({}, ctx), { did: null, revision: (await engine.score()).revision });
+	});
+});
+
+it("moves a sung voice by its first note, and the engine keeps where its recording lies", async () => {
+	await engine.put(SUNG);
+	await holding(async (ref, ctx) => {
+		const ops = [{ op: "move_voice" as const, voice: 1, to: { bar: 1, at: 2 } }];
+		await ref.edit!({ revision: await revisionOf(ref, ctx), label: "on the and", ops }, ctx);
+		const { score: moved } = await engine.score();
+		const [lead] = moved.parts;
+		assert.deepEqual([lead!.notes.map(({ start }) => start), lead!.clips[0]!.offset, moved.bars], [[2, 6, 10], 2, 2]);
+		await ref.undo!({}, ctx);
+		assert.deepEqual((await engine.score()).score, SUNG);
 	});
 });
 
