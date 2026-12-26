@@ -1,0 +1,255 @@
+// The score in a pane: Earworms' engraving, playback, the shared undo and the mode the agent works in. Everything shown is
+// followed state, so the agent's edit appears (and sounds, while looping) as it lands.
+
+import { Button, IconButton, SegmentedControl, Text } from "@earendil-works/elanor-react";
+import {
+	ErrorLine,
+	OpenInNewIcon,
+	RedoIcon,
+	type ThingViewProps,
+	UndoIcon,
+	useAction,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { BAR, type Mode, type ScoreKind, type Song } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { Player, type Sound } from "./player.ts";
+import styles from "./score.module.css";
+
+export const SCORE_READ = ["song", "history", "mode"] as const;
+
+type Held = ThingViewProps<typeof ScoreKind, typeof SCORE_READ>["held"];
+type Ready = Extract<Song, { kind: "ready" }>;
+
+const SOUNDS: readonly Sound[] = ["keys", "takes", "both"];
+const MODES: readonly Mode[] = ["workshop", "speedrun"];
+
+export function ScoreScreen({ held }: ThingViewProps<typeof ScoreKind, typeof SCORE_READ>) {
+	const { song } = held.data;
+	const { t } = useMessages(messages);
+	return (
+		<section aria-label={t("staff")} className={styles.screen} data-earworms={song.kind}>
+			{song.kind === "ready" ? (
+				<Sheet held={held} song={song} />
+			) : (
+				<Text className={styles.notice}>{song.kind === "offline" ? t("offline", song.url) : t("connecting")}</Text>
+			)}
+		</section>
+	);
+}
+
+function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
+	const { history, mode } = held.data;
+	const { read, write } = held.can;
+	const { t } = useMessages(messages);
+	const action = useAction(held);
+	const [sound, setSound] = useState<Sound>("keys");
+	const [loop, setLoop] = useState(true);
+	const [muted, setMuted] = useState<ReadonlySet<number>>(new Set());
+	const [playing, setPlaying] = useState(false);
+	const [problem, setProblem] = useState<string | undefined>();
+	const player = useRef<Player | undefined>(undefined);
+	const staff = useRef<HTMLDivElement>(null);
+	const { score, svg, revision } = song;
+
+	const fetchTake = useEffectEvent(async (audio: string) => {
+		if (read === undefined) throw new Error(t("connecting"));
+		const answer = await action.overlap((ctx) => read.take({ audio }, ctx));
+		if (answer.kind !== "done") throw new Error(answer.kind === "failed" ? answer.error : t("connecting"));
+		return Uint8Array.from(atob(answer.value), (char) => char.charCodeAt(0)).buffer;
+	});
+	useEffect(() => {
+		const made = new Player(
+			(audio) => fetchTake(audio),
+			() => setPlaying(false),
+		);
+		player.current = made;
+		return () => {
+			made.close();
+			player.current = undefined;
+		};
+	}, []);
+
+	const start = (resume: boolean) => {
+		setProblem(undefined);
+		setPlaying(true);
+		player.current?.play(score, { sound, muted, loop }, resume).catch((error: unknown) => {
+			player.current?.stop();
+			setPlaying(false);
+			setProblem(error instanceof Error ? error.message : String(error));
+		});
+	};
+	const stop = () => {
+		player.current?.stop();
+		setPlaying(false);
+	};
+	// An edit, a mute or another sound while it plays: heard from the same place in the bar.
+	const carryOn = useEffectEvent(() => {
+		if (playing) start(true);
+	});
+	// biome-ignore lint/correctness/useExhaustiveDependencies: what a change of each has to be heard
+	useEffect(() => carryOn(), [revision, sound, muted, loop]);
+
+	useLitNotes(staff, playing, svg, () => player.current?.position());
+	// The engraving comes from the engine on this machine, which escapes the words it sets.
+	const engraving = useMemo(() => ({ __html: svg }), [svg]);
+	const width = Number(/viewBox="0 0 (\d+)/.exec(svg)?.[1] ?? 0);
+	const undoLabel = history.undo === null ? t("undo") : t("undoWhat", history.undo);
+	const redoLabel = history.redo === null ? t("redo") : t("redoWhat", history.redo);
+
+	return (
+		<>
+			<header className={styles.head}>
+				<h1 className={styles.title}>{score.title}</h1>
+				<Text className={styles.meter}>{t("meter", score.bpm)}</Text>
+			</header>
+			<div className={styles.bar}>
+				<Button data-earworms-play={playing} onClick={() => (playing ? stop() : start(false))}>
+					{t(playing ? "stop" : "play")}
+				</Button>
+				<Button aria-pressed={loop} hierarchy={loop ? "secondary" : "tertiary"} onClick={() => setLoop(!loop)}>
+					{t("loop")}
+				</Button>
+				<Choice label={t("sound")} name={(each) => t(each)} onPick={setSound} options={SOUNDS} value={sound} />
+				{write === undefined ? null : (
+					<>
+						<IconButton
+							aria-label={undoLabel}
+							disabled={history.undo === null}
+							hierarchy="tertiary"
+							onClick={() => action.run((ctx) => write.undo({}, ctx))}
+							title={undoLabel}
+						>
+							<UndoIcon />
+						</IconButton>
+						<IconButton
+							aria-label={redoLabel}
+							disabled={history.redo === null}
+							hierarchy="tertiary"
+							onClick={() => action.run((ctx) => write.redo({}, ctx))}
+							title={redoLabel}
+						>
+							<RedoIcon />
+						</IconButton>
+						<Choice
+							label={t("mode")}
+							name={(each) => t(each)}
+							onPick={(next) => action.run((ctx) => write.setMode({ mode: next }, ctx))}
+							options={MODES}
+							value={mode}
+						/>
+					</>
+				)}
+			</div>
+			<ErrorLine text={problem ?? action.error} />
+			{score.parts.length === 0 ? (
+				<Text className={styles.notice}>{t("empty")}</Text>
+			) : (
+				<>
+					<div className={styles.voices}>
+						{score.parts.map(({ name }, i) => (
+							<Button
+								aria-label={t(muted.has(i) ? "unmute" : "mute", name)}
+								aria-pressed={!muted.has(i)}
+								density="compact"
+								hierarchy={muted.has(i) ? "tertiary" : "secondary"}
+								// biome-ignore lint/suspicious/noArrayIndexKey: a voice is its place in the score
+								key={i}
+								onClick={() => setMuted(toggled(muted, i))}
+							>
+								<span className={muted.has(i) ? styles.muted : undefined}>{name}</span>
+							</Button>
+						))}
+					</div>
+					<div className={styles.scroll}>
+						<div
+							className={styles.staff}
+							// biome-ignore lint/security/noDangerouslySetInnerHtml: the local engine's engraving (above)
+							dangerouslySetInnerHTML={engraving}
+							data-earworms-staff={revision}
+							ref={staff}
+							style={{ inlineSize: `${Math.round(width * 0.55)}px` }}
+						/>
+					</div>
+				</>
+			)}
+			{sound === "takes" ? <Text className={styles.meter}>{t("oldTakes")}</Text> : null}
+			{onThisMac() ? (
+				<a className={styles.engine} href={song.url} rel="noreferrer" target="_blank">
+					{t("openEngine")} <OpenInNewIcon />
+				</a>
+			) : null}
+		</>
+	);
+}
+
+/** Whether this page can reach Earworms' own page, which answers on the engine's machine alone (not to a phone). */
+function onThisMac(): boolean {
+	return /^(localhost|127\.0\.0\.1|.+\.localhost)$/.test(location.hostname);
+}
+
+/** One of a few, side by side. */
+function Choice<T extends string>(props: {
+	readonly label: string;
+	readonly options: readonly T[];
+	readonly value: T;
+	readonly name: (option: T) => string;
+	readonly onPick: (option: T) => void;
+}) {
+	return (
+		<SegmentedControl.Root<T>
+			aria-label={props.label}
+			density="compact"
+			onValueChange={([next]) => {
+				if (next !== undefined) props.onPick(next);
+			}}
+			value={[props.value]}
+		>
+			{props.options.map((option) => (
+				<SegmentedControl.Item key={option} value={option}>
+					{props.name(option)}
+				</SegmentedControl.Item>
+			))}
+		</SegmentedControl.Root>
+	);
+}
+
+function toggled(set: ReadonlySet<number>, item: number): ReadonlySet<number> {
+	const next = new Set(set);
+	if (!next.delete(item)) next.add(item);
+	return next;
+}
+
+/** Marks the notes sounding now (`data-lit`) on the engraving, which React sets whole and never reads back. */
+function useLitNotes(
+	staff: React.RefObject<HTMLDivElement | null>,
+	playing: boolean,
+	svg: string,
+	position: () => number | undefined,
+): void {
+	const now = useEffectEvent(position);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new engraving has new notes to mark
+	useEffect(() => {
+		if (!playing || staff.current === null) return;
+		const notes = [...staff.current.querySelectorAll<SVGElement>(".note[data-start]")];
+		let frame = 0;
+		let shown = -1;
+		const draw = () => {
+			frame = requestAnimationFrame(draw);
+			const place = now();
+			const tick = place === undefined ? -1 : Math.floor(place * BAR);
+			if (tick === shown) return;
+			shown = tick;
+			for (const note of notes) {
+				const start = Number(note.dataset.start);
+				note.toggleAttribute("data-lit", tick >= start && tick < start + Number(note.dataset.length));
+			}
+		};
+		draw();
+		return () => {
+			cancelAnimationFrame(frame);
+			for (const note of notes) note.removeAttribute("data-lit");
+		};
+	}, [playing, svg]);
+}

@@ -1,0 +1,90 @@
+/* The score's pane: one column that scrolls, the staff scrolling sideways inside it on a narrow one. */
+
+.screen {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	flex: 1;
+	min-block-size: 0;
+	overflow-y: auto;
+	padding: var(--semantic-dimension-space-gap-medium);
+	padding-block-end: calc(
+		var(--semantic-dimension-space-gap-medium) +
+		var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+	);
+}
+
+.head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.title {
+	margin: 0;
+	font: var(--semantic-typography-heading-app-4);
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.meter,
+.notice,
+.engine {
+	color: var(--semantic-color-text-secondary);
+}
+
+.bar,
+.voices {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.muted {
+	text-decoration: line-through;
+}
+
+.scroll {
+	overflow-x: auto;
+	flex: none;
+}
+
+/* The engraving, in the page's ink in both themes. Verovio's own `<style>` (its strokes, what it hides) is blocked by the
+   page's content policy, and its inner drawing says `color="black"`: both are said again here. */
+.staff {
+	min-inline-size: 18rem;
+	color: var(--semantic-color-text-primary);
+}
+
+.staff svg {
+	display: block;
+	color: inherit;
+	fill: currentColor;
+}
+
+.staff > svg {
+	inline-size: 100%;
+	block-size: auto;
+}
+
+.staff :is(ellipse, path, polygon, polyline, rect) {
+	stroke: currentColor;
+}
+
+.staff [data-class="section"] > ellipse {
+	visibility: hidden;
+}
+
+.staff [data-lit] {
+	color: var(--semantic-color-text-message-sender-2);
+	fill: currentColor;
+}
+
+.engine {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	align-self: flex-start;
+}
