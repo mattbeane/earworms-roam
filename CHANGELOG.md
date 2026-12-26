@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0]
+
+- The staff is an editor: pick notes and rests, drag for pitch, place and length, a palette of lengths, a pencil, words, copy
+  and paste, and the keys of notation programs. The staff can be drawn larger.
+- Pi can set lengths and write over notes (`set_length`, `write_notes`).
+
 ## [0.3.0]
 
 - Drag a voice's first note to the beat it belongs on: the rest follows, recording and all. Pi can do it too (`move_voice`).

@@ -30,10 +30,39 @@ export const messages = earwormsPlugin.messages({
 		mute: (name: string) => `Mute ${name}`,
 		unmute: (name: string) => `Unmute ${name}`,
 		someBars: (from: number, to: number) => (from === to ? `Bar ${from}` : `Bars ${from} to ${to}`),
-		dragFirst: "Drag a voice's first note to the beat it belongs on, and the rest follows, recording and all.",
-		startsAt: (bar: number, beat: string) => `Starts in bar ${bar}, on ${beat}`,
-		/** An edit's name in the history. */
-		moved: (name: string, place: string) => `start ${name} at ${place}`,
+		editor: "The staff. Press a note or a rest to pick it, then edit it with the keys or the mouse.",
+		palette: "Notes",
+		lengthKey: (name: string, key: string) => `${name[0]!.toUpperCase()}${name.slice(1)} (${key})`,
+		dot: "Dot",
+		dotKey: "Dotted (.)",
+		push: "Push",
+		pushHint:
+			"On: a new length moves everything after it along. Off: the rest of the line stays on its beats, and on your recording.",
+		pencil: "Pencil",
+		pencilHint: "Write notes: press the staff where they go (N)",
+		smaller: "Smaller staff",
+		larger: "Larger staff",
+		pickNote: "Click a note or a rest to change it.",
+		penReady: "Press the staff to write a note there.",
+		down: "♭ Lower",
+		downKey: "A semitone down (↓, an octave with Shift)",
+		up: "♯ Higher",
+		upKey: "A semitone up (↑, an octave with Shift)",
+		erase: "Delete",
+		eraseKey: "Leave a rest (Backspace)",
+		word: (pitch: string) => `Word on ${pitch}`,
+		wordHint: "word",
+		handle: "Drag for its length",
+		wholeVoice: (place: string) => `${place} · the whole voice`,
+		keysTitle: "Keys and gestures",
+		/** One line for each. */
+		keysList:
+			"Drag a note up or down for pitch, sideways for time. A voice's first note takes the whole voice along. The handle above sets the length.\n" +
+			"↑ ↓ a semitone, with Shift an octave. A to G sets the pitch, or writes a note on a rest.\n" +
+			"3 4 5 6 7: 16th, 8th, quarter, half, whole. A dot (.) dots it. [ and ] shorten and lengthen by a 16th.\n" +
+			"← → the note before or after, with Shift to pick several, with Option to move in time.\n" +
+			"Backspace or 0 leaves a rest. ⌘C ⌘X ⌘V copy, cut, paste. ⌘A the whole voice. ⌘Z undo, ⇧⌘Z redo.\n" +
+			"⌘L the word: Space goes to the next note, a hyphen carries the word over. N the pencil. Space plays.",
 		wholeSong: "Whole song",
 		pickBars: "Click a bar to play only that one, then another to play up to it.",
 		tap: "Tap the tempo",
@@ -43,7 +72,7 @@ export const messages = earwormsPlugin.messages({
 		draftHint: "The notes are a first guess from your recording. If the rhythm looks wrong, tap along to Voices.",
 		keepVersion: "Keep this version",
 		kept: "Kept. The first song now goes like this one; Undo there takes it back.",
-		openEngine: "Sing parts or drag notes in Earworms",
+		openEngine: "Sing parts in Earworms",
 		connecting: "Looking for Earworms…",
 		offline: (url: string) => `Earworms isn't running at ${url}. Open Earworms.command, and your songs appear here.`,
 		gone: "This song is no longer in the Earworms library.",

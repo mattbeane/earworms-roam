@@ -42,6 +42,30 @@ export function placeName(start: number): string {
 	return `${Math.floor(start / BAR) + 1}.${Math.floor(at / 4) + 1}${["", "e", "&", "a"][at % 4]}`;
 }
 
+/** The lengths one note sign can show, longest first: a whole note dotted, down to a sixteenth. */
+const SIGNS: readonly (readonly [number, string])[] = [
+	[24, "dotted whole"],
+	[16, "whole"],
+	[12, "dotted half"],
+	[8, "half"],
+	[6, "dotted quarter"],
+	[4, "quarter"],
+	[3, "dotted 8th"],
+	[2, "8th"],
+	[1, "16th"],
+];
+
+/** A length as musicians say it, tied where no single sign has it: 6 is `dotted quarter`, 5 `quarter + 16th`. */
+export function lengthName(length: number): string {
+	const said: string[] = [];
+	for (let left = length; left > 0; ) {
+		const [size, name] = SIGNS.find(([each]) => each <= left)!;
+		said.push(name);
+		left -= size;
+	}
+	return said.join(" + ");
+}
+
 /** A note in one line, as the agent reads it: `3.2& (6) F#4 x4 couch`. */
 export function noteLine({ start, pitch, length, word }: Note): string {
 	return `${placeName(start)} (${start % BAR}) ${pitchName(pitch)} x${length}${word === "" ? "" : ` ${word}`}`;
@@ -112,6 +136,18 @@ function apply(score: Score, op: Op): void {
 		case "add_notes":
 			voiceAt(score, op.voice).notes.push(...op.notes.map(noteOf));
 			return;
+		case "write_notes": {
+			const part = voiceAt(score, op.voice);
+			for (const note of op.notes.map(noteOf)) {
+				carve(part, note.start, note.start + note.length, false);
+				part.notes.push(note);
+			}
+			fit(score, part);
+			return;
+		}
+		case "set_length":
+			setLength(score, voiceAt(score, op.voice), startOf(op), op.length, op.push ?? false);
+			return;
 		case "remove_note": {
 			const part = voiceAt(score, op.voice);
 			const gone = noteAt(part, startOf(op));
@@ -166,14 +202,57 @@ function moveVoice(score: Score, part: Part, start: number): void {
 	if (first === undefined) throw new EditRefused(`${part.name} has no notes to move.`);
 	const by = start - first.start;
 	for (const note of part.notes) note.start += by;
+	for (const clip of part.clips) clip.offset += by;
+	fit(score, part);
+}
+
+/** Lengthens the song until `part` is all inside. A recording of it that ran to the end of the song still does. */
+function fit(score: Score, part: Part): void {
 	const bars = Math.max(score.bars, ...part.notes.map((note) => Math.ceil((note.start + note.length) / BAR)));
 	if (bars > BARS_MAX) throw new EditRefused(`A song is ${BARS_MAX} bars at most.`);
-	for (const clip of part.clips) {
-		clip.offset += by;
-		// A recording that ran to the end of the song still does.
-		if (clip.at + clip.bars === score.bars) clip.bars += bars - score.bars;
-	}
+	for (const clip of part.clips) if (clip.at + clip.bars === score.bars) clip.bars += bars - score.bars;
 	score.bars = bars;
+}
+
+/** Clears `from` to `to` in a voice. A note held into it is cut; one that ends after it goes, or with `tails` starts at `to`. */
+function carve(part: Part, from: number, to: number, tails: boolean): void {
+	part.notes = part.notes.flatMap((note) => {
+		const end = note.start + note.length;
+		if (end <= from || note.start >= to) return [note];
+		if (note.start < from) return [{ ...note, length: from - note.start }];
+		return tails && end > to ? [{ ...note, start: to, length: end - to }] : [];
+	});
+}
+
+/** What `set_length` says, of the note or the rest at `start`. */
+function setLength(score: Score, part: Part, start: number, length: number, push: boolean): void {
+	const end = start + length;
+	const note = part.notes.find((each) => each.start === start);
+	const later = part.notes.filter((each) => each.start > start).sort((a, b) => a.start - b.start);
+	if (note === undefined) {
+		const [next] = later;
+		if (next === undefined) throw new EditRefused("Nothing comes after this rest, so it lasts to the end.");
+		if (part.notes.some((each) => each.start < start && each.start + each.length > start)) {
+			throw new EditRefused(`${part.name} is still holding a note at ${placeName(start)}.`);
+		}
+		const by = end - next.start;
+		if (push) for (const each of later) each.start += by;
+		else if (end > next.start) carve(part, start, end, true);
+		else {
+			next.length -= by;
+			next.start = end;
+		}
+	} else {
+		const by = length - note.length;
+		if (push) for (const each of later) each.start += by;
+		else {
+			part.notes = part.notes.filter((each) => each !== note);
+			carve(part, start, end, true);
+			part.notes.push(note);
+		}
+		note.length = length;
+	}
+	fit(score, part);
 }
 
 /** Makes room: `count` empty bars before bar `at`. A note held over that barline is cut there, a recording split. */

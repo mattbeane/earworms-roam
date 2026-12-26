@@ -22,8 +22,20 @@ along to the recording and press **Draft it again**, or tell Pi the tempo.
 **Voices** plays your recordings as you sang them. While it loops, an edit is heard from the same place. In **Workshop** Pi
 hands the music back to you; in **Speedrun** it runs with the idea.
 
-**Starts on the wrong beat?** Drag a voice's first note to where it belongs. Its other notes and its recording come along, and
-the song grows if it has to. Undo takes it back.
+**Edit by hand**, as in MuseScore or Sibelius. Click a note or a rest to pick it.
+
+| To change | Mouse | Keys |
+| --- | --- | --- |
+| Pitch | drag up or down | ↑ ↓, with Shift an octave; A to G |
+| Length, of a rest too | drag the handle above it, or the palette | 3 4 5 6 7 for 16th to whole, `.` dots, `[` `]` by a 16th |
+| Place | drag sideways; a voice's first note takes the voice and its recording along | Option with ← → |
+| Which note | click, Shift-click for several | ← →, with Shift for several, ⌘A all |
+| Take out, write | Delete; the pencil | Backspace; a letter on a rest; N |
+| Words | the word field | ⌘L, Space for the next note, `-` carries the word over |
+| The rest | | ⌘C ⌘X ⌘V, ⌘Z ⇧⌘Z, Space plays |
+
+A longer note covers what follows it, and a shorter one leaves a rest. After a changed rest the next note comes in sooner or
+later and ends where it did. **Push** moves everything after it along instead, which takes a sung line off its recording.
 
 **Versions.** Pi tries alternatives as versions, each in a tab of its own. **Keep this version** makes the first song go
 that way, as one step you can undo.

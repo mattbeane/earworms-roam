@@ -11,18 +11,21 @@ import {
 	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { BAR, type Mode, type Song, type SongKind } from "./contract.ts";
-import { useFirstNoteDrag } from "./drag.ts";
+import { useEdits } from "./edits.ts";
 import { messages } from "./messages.ts";
-import { placeName } from "./music.ts";
+import { Palette } from "./palette.tsx";
 import { type Bars, Player, type Sound } from "./player.ts";
+import type { Picked } from "./selection.ts";
 import styles from "./song.module.css";
+import { type Hand, StaffEditor } from "./staff.tsx";
 import { useTaps } from "./taps.ts";
 
 export const SONG_READ = ["song", "history", "mode"] as const;
 
-type Held = ThingViewProps<typeof SongKind, typeof SONG_READ>["held"];
+export type SongHeld = ThingViewProps<typeof SongKind, typeof SONG_READ>["held"];
+type Held = SongHeld;
 type Ready = Extract<Song, { kind: "ready" }>;
 
 const SOUNDS: readonly Sound[] = ["keys", "takes", "both"];
@@ -107,28 +110,22 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 		else if (bar >= bars.from && bar <= bars.to) setPicked(null);
 		else setPicked({ from: Math.min(bars.from, bar), to: Math.max(bars.to, bar) });
 	};
-	const drag = useFirstNoteDrag(
-		write === undefined
-			? undefined
-			: (part, to) => {
-					const op = "move_voice" as const;
-					const at = { bar: Math.floor(to / BAR) + 1, at: to % BAR };
-					const label = t("moved", score.parts[part]!.name, placeName(to)).slice(0, 80);
-					void action.run((ctx) => write.edit({ revision, label, ops: [{ op, voice: part + 1, to: at }] }, ctx));
-				},
-	);
-	const { spot } = drag;
-	/** Left and Right pick the bar before or after. */
-	const onKey = ({ key }: React.KeyboardEvent) => {
-		if (key === "Escape" && !drag.cancel()) setPicked(null);
-		if (key !== "ArrowLeft" && key !== "ArrowRight") return;
+	/** Left and Right pick the bar before or after, Escape none. */
+	const onBarKey = (key: string) => {
+		if (key === "Escape") return setPicked(null);
 		const bar = (bars?.from ?? -1) + (key === "ArrowRight" ? 1 : -1);
 		if (bar >= 0 && bar < score.bars) setPicked({ from: bar, to: bar });
 	};
-	// The engraving comes from the engine on this machine, which escapes the words it sets.
-	const engraving = useMemo(() => ({ __html: svg }), [svg]);
-	const width = Number(/viewBox="0 0 (\d+)/.exec(svg)?.[1] ?? 0);
-	// One bar is drawn at its size. A longer song is a page of lines, as wide as there is room.
+	const edits = useEdits(write, score, revision);
+	const [chosen, setHeldNotes] = useState<Picked | null>(null);
+	// What was picked may be gone since: somebody else edits too.
+	const notes = chosen !== null && chosen.part < score.parts.length && chosen.from < score.bars * BAR ? chosen : null;
+	const [hand, setHand] = useState<Hand>({ length: 4, pencil: false, push: false });
+	const [zoom, setZoom] = useState(1.5);
+	const word = useRef<HTMLInputElement>(null);
+	const ping = (pitch: number) => {
+		if (!playing) player.current?.ping(pitch);
+	};
 	const long = score.bars > 1;
 	const undoLabel = history.undo === null ? t("undo") : t("undoWhat", history.undo);
 	const redoLabel = history.redo === null ? t("redo") : t("redoWhat", history.redo);
@@ -153,7 +150,7 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 							aria-label={undoLabel}
 							disabled={history.undo === null}
 							hierarchy="tertiary"
-							onClick={() => action.run((ctx) => write.undo({}, ctx))}
+							onClick={() => edits.step("undo")}
 							title={undoLabel}
 						>
 							<UndoIcon />
@@ -162,7 +159,7 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 							aria-label={redoLabel}
 							disabled={history.redo === null}
 							hierarchy="tertiary"
-							onClick={() => action.run((ctx) => write.redo({}, ctx))}
+							onClick={() => edits.step("redo")}
 							title={redoLabel}
 						>
 							<RedoIcon />
@@ -177,7 +174,7 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 					</>
 				)}
 			</div>
-			<ErrorLine text={problem ?? action.error} />
+			<ErrorLine text={problem ?? edits.error ?? action.error} />
 			{score.parts.length === 0 ? (
 				<Text className={styles.notice}>{t("empty")}</Text>
 			) : (
@@ -197,35 +194,37 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 							</Button>
 						))}
 					</div>
-					<div className={styles.scroll}>
-						<div
-							className={styles.staff}
-							// biome-ignore lint/security/noDangerouslySetInnerHtml: the local engine's engraving (above)
-							dangerouslySetInnerHTML={engraving}
-							data-earworms-staff={revision}
-							ref={staff}
-							data-long={long || undefined}
-							aria-label={t("pickBars")}
-							data-movable={write !== undefined || undefined}
-							data-dragging={spot !== null || undefined}
-							{...drag.handlers}
-							onClick={(event) => {
-								if (drag.wasDrag()) return;
-								const bar = (event.target as Element).closest<SVGElement>("[data-bar]")?.dataset.bar;
-								if (bar !== undefined) pick(Number(bar));
-							}}
-							onKeyDown={onKey}
-							role="application"
-							tabIndex={long ? 0 : -1}
-							style={long ? undefined : { inlineSize: `${Math.round(width * 0.55)}px` }}
+					{write === undefined ? null : (
+						<Palette
+							edits={edits}
+							hand={hand}
+							onHand={setHand}
+							onPicked={setHeldNotes}
+							onPing={ping}
+							onZoom={setZoom}
+							picked={notes}
+							score={score}
+							word={word}
+							zoom={zoom}
 						/>
-					</div>
-					{spot === null ? null : (
-						<div className={styles.spot} data-earworms-spot={spot.start} style={{ left: spot.x, top: spot.y }}>
-							{t("startsAt", Math.floor(spot.start / BAR) + 1, beatName(spot.start % BAR))}
-						</div>
 					)}
-					{write === undefined ? null : <Text className={styles.meter}>{t("dragFirst")}</Text>}
+					<StaffEditor
+						edits={write === undefined ? undefined : edits}
+						hand={hand}
+						onBar={pick}
+						onBarKey={onBarKey}
+						onHand={setHand}
+						onPicked={setHeldNotes}
+						onPing={ping}
+						onPlay={() => (playing ? stop() : start(false))}
+						onWord={() => word.current?.focus()}
+						picked={notes}
+						revision={revision}
+						root={staff}
+						score={score}
+						svg={svg}
+						zoom={zoom}
+					/>
 				</>
 			)}
 			{long ? (
@@ -295,11 +294,6 @@ function Tempo({ song, write }: { readonly song: Ready; readonly write: NonNulla
 			<ErrorLine text={action.error} />
 		</div>
 	);
-}
-
-/** Where in a bar, as it is counted aloud: 6 is `2 &`. */
-function beatName(at: number): string {
-	return `${Math.floor(at / 4) + 1}${["", " e", " &", " a"][at % 4]}`;
 }
 
 /** Whether this page can reach Earworms' own page, which answers on the engine's machine alone (not to a phone). */

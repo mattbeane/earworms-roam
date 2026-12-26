@@ -133,7 +133,32 @@ export const Op = union([
 		word: opt(Word),
 	}),
 	obj({ op: lit("add_notes"), voice: Voice, notes: VoiceNotes }),
+	obj({
+		op: described(
+			lit("write_notes"),
+			"As add_notes, but over whatever is there: notes that start under a new one go, one held into it is cut short",
+		),
+		voice: Voice,
+		notes: VoiceNotes,
+	}),
 	obj({ op: lit("remove_note"), voice: Voice, bar: Bar, at: At }),
+	obj({
+		op: described(
+			lit("set_length"),
+			"How long the note that starts there lasts; where none starts, how long the rest from there to the next note lasts",
+		),
+		voice: Voice,
+		bar: Bar,
+		at: At,
+		length: Length,
+		push: opt(
+			described(
+				bool(),
+				"True: everything after moves along. Else it stays: a longer one covers what follows, a shorter note leaves a " +
+					"rest, and after a shorter rest the next note comes in sooner and ends where it did",
+			),
+		),
+	}),
 	obj({
 		op: lit("transpose"),
 		voice: Voice,
@@ -197,7 +222,7 @@ export type Op = Static<typeof Op>;
 export const EDIT_FIELDS = {
 	revision: str(),
 	label: str({ min: 1, max: 80 }),
-	ops: arr(Op, { min: 1, max: 128 }),
+	ops: arr(Op, { min: 1, max: 1024 }),
 };
 export const EditArgs = obj(EDIT_FIELDS);
 

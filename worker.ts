@@ -41,6 +41,9 @@ const INSTRUCTIONS = [
 		"starts (`at`: 0, 4, 8, 12 are beats 1 to 4). Notes may be held over barlines.",
 	"One edit is one step of the undo history, which people share with you: put a whole musical idea in one edit and label " +
 		"it as a musician would ('walk the bass up to F#').",
+	"Rhythm: set_length changes a note's or a rest's length in place, or with `push` moves everything after it along. Push " +
+		"takes the later notes of a sung voice off its recording, so there use it only when asked. write_notes writes over " +
+		"what is there.",
 	"Build form with bars: copy_bars repeats a phrase with its recordings, add_bars makes room, set_section names a verse. " +
 		"Then vary the copies: a song that only repeats is a loop.",
 	"What the engine can't hold: triplets and swing, other meters, key signatures and flats (it spells sharps), chord " +

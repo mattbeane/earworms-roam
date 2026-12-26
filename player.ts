@@ -18,6 +18,7 @@ export type Bars = { readonly from: number; readonly to: number };
 export class Player {
 	#context: AudioContext | undefined;
 	#source: AudioBufferSourceNode | undefined;
+	#ping: AudioBufferSourceNode | undefined;
 	#startedAt = 0;
 	/** What plays, in seconds of the song: from `#from` to `#to`, again and again while `#loop`. */
 	#from = 0;
@@ -79,6 +80,19 @@ export class Player {
 		this.#to = to;
 		this.#tick = tick;
 		this.#loop = options.loop;
+	}
+
+	/** Sounds one note, for an edit to be heard as it is made. */
+	ping(pitch: number): void {
+		this.wake();
+		const context = this.#context!;
+		this.#ping?.stop();
+		const source = context.createBufferSource();
+		source.buffer = context.createBuffer(1, Math.round(context.sampleRate * 0.4), context.sampleRate);
+		tine(source.buffer.getChannelData(0), context.sampleRate, 0, 0.25, pitch);
+		source.connect(context.destination);
+		source.start();
+		this.#ping = source;
 	}
 
 	/** Where the song is, in sixteenths from its start; `undefined` while nothing plays. */

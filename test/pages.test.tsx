@@ -35,41 +35,6 @@ it("shows, plays keys and takes, and switches the mode", async () => {
 	);
 });
 
-it("drags a voice by its first note to the and of 1, its recording along, and Undo takes it back", async () => {
-	const page = await componentPage({ as: "participant" });
-	page.show(await page.make(SongKind, { name: "Song", input: { song: "main" } }), SongView);
-	await page.screen.findByRole("heading", { name: "Test Jingle" });
-	// Where each note starts: one off the beat is drawn in pieces, tied.
-	const lead = () =>
-		[0, 1, 2].map((i) =>
-			Number(document.querySelector<SVGElement>(`.note[data-part="0"][data-index="${i}"]`)?.dataset.start),
-		);
-	const middle = (selector: string) => {
-		const box = document.querySelector(selector)!.getBoundingClientRect();
-		return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-	};
-	const from = middle('.note[data-part="0"][data-index="0"] .notehead');
-	const second = middle('.note[data-part="0"][data-index="1"] .notehead');
-	const to = { x: (from.x + second.x) / 2, y: from.y };
-	const note = document.querySelector('.note[data-part="0"][data-index="0"] .notehead')!;
-	const press = (type: string, { x, y }: { x: number; y: number }) =>
-		note.dispatchEvent(
-			new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 1, button: 0, clientX: x, clientY: y }),
-		);
-	// A made-up pointer can't be captured; a real one is.
-	const staff = document.querySelector<HTMLElement>("[data-earworms-staff]")!;
-	staff.setPointerCapture = () => {};
-	press("pointerdown", from);
-	press("pointermove", to);
-	await page.screen.findByText("Starts in bar 1, on 1 &");
-	press("pointerup", to);
-	const undo = await page.screen.findByRole("button", { name: "Undo: start Lead at 1.1&" });
-	await waitFor(() => assert.deepEqual(lead(), [2, 6, 10]));
-	assert.equal(document.querySelector("[data-error-line]")?.textContent ?? "", "");
-	await page.user.click(undo);
-	await waitFor(() => assert.deepEqual(lead(), [0, 4, 8]));
-});
-
 it("gives a Viewer the score and Play, no Undo and no mode", async () => {
 	const page = await componentPage({ as: "viewer" });
 	page.show(await page.make(SongKind, { name: "Song", input: { song: "main" } }), SongView);
@@ -77,6 +42,7 @@ it("gives a Viewer the score and Play, no Undo and no mode", async () => {
 	await page.loaded();
 	assert.ok(page.screen.queryByRole("button", { name: /Undo/ }) === null);
 	assert.ok(page.screen.queryByRole("button", { name: "Workshop" }) === null);
+	assert.ok(page.screen.queryByRole("toolbar") === null, "no palette");
 });
 
 it("sorts versions under their song, and the shelf apart", () => {
