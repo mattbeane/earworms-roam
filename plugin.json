@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "beane.earworms",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"title": "Earworms",
 	"description": "Your songs in Pi: dump voice memos and lines, see and play them as notation, and develop them with your session's agent, on a local Earworms engine."
 }

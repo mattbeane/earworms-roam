@@ -14,6 +14,7 @@ import {
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { BAR, type Mode, type Song, type SongKind } from "./contract.ts";
 import { useEdits } from "./edits.ts";
+import { EngineFrame, onThisMac, showsEngine } from "./engine-frame.tsx";
 import { messages } from "./messages.ts";
 import { Palette } from "./palette.tsx";
 import { type Bars, Player, type Sound } from "./player.ts";
@@ -34,6 +35,14 @@ const MODES: readonly Mode[] = ["workshop", "speedrun"];
 export function SongScreen({ held }: ThingViewProps<typeof SongKind, typeof SONG_READ>) {
 	const { song } = held.data;
 	const { t } = useMessages(messages);
+	const [page, setPage] = useState<{ url: string; song: string } | undefined>();
+	// Who may edit gets Earworms' own page, which stays once shown. Who may only look gets the score, which can't be changed.
+	if (page === undefined && song.kind === "ready" && held.can.write !== undefined && showsEngine()) {
+		setPage({ url: song.url, song: song.song });
+	}
+	if (page !== undefined && held.can.write !== undefined) {
+		return <EngineFrame place="session" song={page.song} url={page.url} />;
+	}
 	return (
 		<section aria-label={t("staff")} className={styles.screen} data-earworms={song.kind}>
 			{song.kind === "ready" ? (
@@ -294,11 +303,6 @@ function Tempo({ song, write }: { readonly song: Ready; readonly write: NonNulla
 			<ErrorLine text={action.error} />
 		</div>
 	);
-}
-
-/** Whether this page can reach Earworms' own page, which answers on the engine's machine alone (not to a phone). */
-function onThisMac(): boolean {
-	return /^(localhost|127\.0\.0\.1|.+\.localhost)$/.test(location.hostname);
 }
 
 /** One of a few, side by side. */

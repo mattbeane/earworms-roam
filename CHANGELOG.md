@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.0]
+
+- On its own Mac, the app and a song's pane are Earworms' own page, the same as in Chrome. The plugin's views stand in on phones
+  and other computers.
+
 ## [0.4.0]
 
 - The staff is an editor: pick notes and rests, drag for pitch, place and length, a palette of lengths, a pencil, words, copy

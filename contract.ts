@@ -321,6 +321,7 @@ export const Shelf = union([
 	obj({ kind: lit("offline"), url: str() }),
 	obj({
 		kind: lit("ready"),
+		url: str(),
 		songs: arr(LibrarySong),
 		waiting: arr(Waiting),
 		inbox: str(),

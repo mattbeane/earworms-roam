@@ -9,6 +9,7 @@ import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { ErrorLine, NotAvailable, useAction, useHeld, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type DragEvent, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Library, type LibrarySong, type Opened, type Shelf } from "./contract.ts";
+import { EngineFrame, showsEngine } from "./engine-frame.tsx";
 import styles from "./library.module.css";
 import { messages } from "./messages.ts";
 import { Player } from "./player.ts";
@@ -29,11 +30,19 @@ export function LibraryApp() {
 		case "failed":
 			return <ErrorLine text={hold.error} />;
 		case "ready":
-			return <Dump library={hold.held.plain} shelf={hold.held.data.shelf} />;
+			return <Whole library={hold.held.plain} shelf={hold.held.data.shelf} />;
 	}
 }
 
 type Calls = Extract<ReturnType<typeof useHeld<typeof Library, typeof READ>>, { kind: "ready" }>["held"]["plain"];
+
+/** Earworms' own page where it can be shown, and this plugin's library elsewhere. */
+function Whole({ library, shelf }: { readonly library: Calls; readonly shelf: Shelf }) {
+	const [url, setUrl] = useState<string | undefined>();
+	// Once shown it stays, whatever the engine does: the page says itself when it lost it, and comes back with it.
+	if (shelf.kind === "ready" && url === undefined && showsEngine()) setUrl(shelf.url);
+	return url === undefined ? <Dump library={library} shelf={shelf} /> : <EngineFrame place="app" url={url} />;
+}
 
 function Dump({ library, shelf }: { readonly library: Calls; readonly shelf: Shelf }) {
 	const { t } = useMessages(messages);

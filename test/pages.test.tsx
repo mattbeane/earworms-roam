@@ -1,5 +1,5 @@
-// The score in a real browser over the real engine: the staff shows in the page's ink, Play sounds and marks the
-// notes, a recorded take plays, a Viewer can't edit. Edits and Undo on the page: `whole.test.ts`.
+// The plugin's own score in a real browser over the real engine, as a Viewer has it: the staff shows in the page's ink, Play
+// sounds and marks the notes, a recorded take plays, nothing edits. Edits and Undo on the page: `whole.test.ts`.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
@@ -10,8 +10,8 @@ import { tapped, withTap } from "../taps.ts";
 
 // `npm run test:page` starts the engine (`test/page-engine.ts`) before the browser and the Pi.
 
-it("shows, plays keys and takes, and switches the mode", async () => {
-	const page = await componentPage({ as: "participant" });
+it("shows a Viewer the score, and plays keys and takes", async () => {
+	const page = await componentPage({ as: "viewer" });
 	page.show(await page.make(SongKind, { name: "Song", input: { song: "main" } }), SongView);
 	await page.screen.findByRole("heading", { name: "Test Jingle" });
 	assert.equal(document.querySelectorAll("[data-earworms-staff] .note").length > 3, true, "engraved");
@@ -29,10 +29,6 @@ it("shows, plays keys and takes, and switches the mode", async () => {
 	assert.equal(page.calls.log.filter(({ method }) => method === "take").length, 1);
 	assert.equal(document.querySelector("[data-error-line]")?.textContent ?? "", "");
 	await page.user.click(page.screen.getByRole("button", { name: "Stop" }));
-	await page.user.click(page.screen.getByRole("button", { name: "Speedrun" }));
-	await waitFor(() =>
-		assert.equal(page.screen.getByRole("button", { name: "Speedrun" }).getAttribute("aria-pressed"), "true"),
-	);
 });
 
 it("gives a Viewer the score and Play, no Undo and no mode", async () => {

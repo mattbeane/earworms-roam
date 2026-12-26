@@ -2,8 +2,8 @@
 // thing), the owner's library (`library-server.ts`) and what both keep (`store.ts`). The things layer admits a song's
 // holders; nothing here checks a caller.
 
-import { defineFacet } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import { Http, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Mode, SongKind } from "./contract.ts";
 import { engineUrl, newSong } from "./engine-api.ts";
 import { serveLibrary } from "./library-server.ts";
@@ -17,6 +17,10 @@ export default defineFacet((host) => {
 	serveStore(host);
 	serveSongs(host);
 	serveLibrary(host);
+	// Pi's page may frame the engine's, and nothing else of that machine.
+	contribute(host, earwormsPlugin.id("page"), (self) => {
+		self.contribute(Http, { csp: { "frame-src": [new URL(engineUrl()).origin] } });
+	});
 	thingServer(host, SongKind, {
 		values: [ModeOf],
 		implement: ({ thing, self }) => {

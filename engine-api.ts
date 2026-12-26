@@ -119,6 +119,7 @@ export async function shelfOf(url: string): Promise<Extract<Shelf, { kind: "read
 	]);
 	return {
 		kind: "ready",
+		url,
 		songs: songs.map((row) => ({
 			song: row.song,
 			title: row.title,

@@ -22,7 +22,6 @@ import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind, SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	callAnswer,
-	DESKTOP,
 	ids,
 	openPage,
 	owner,
@@ -73,10 +72,7 @@ const row = (title: string) =>
 	`[...document.querySelectorAll("[data-earworms-song]")].find((r) => r.innerText.includes(${JSON.stringify(title)}))`;
 const measures = `document.querySelectorAll("[data-earworms-staff] .measure").length`;
 
-for (const [name, viewport] of [
-	["desktop", DESKTOP],
-	["phone", PHONE],
-] as const) {
+for (const [name, viewport] of [["phone", PHONE]] as const) {
 	it(`takes a scrap from the dump to a longer song and back, on a ${name}`, async (t) => {
 		const engine = await realEngine();
 		process.env.EARWORMS_URL = engine.url;
@@ -162,7 +158,6 @@ for (const [name, viewport] of [
 			}[];
 			return songs.some(({ title, version_of }) => title === "Peas, bossa" && version_of === "main");
 		});
-		if (name === "desktop") await browser.wait(has("Peas, bossa"));
 		await browser.screenshot(join(SHOTS, `extrapolated-${name}.png`));
 		assert.deepEqual((await engine.score()).score, SONG);
 		await page.open("/?app=beane.earworms.library");

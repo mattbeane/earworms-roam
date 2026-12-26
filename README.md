@@ -8,40 +8,22 @@ library of an Earworms engine running on the same Mac. The engine keeps the note
 
 1. Open `Earworms.command`, so the engine answers at `http://127.0.0.1:4177`.
 2. Open **Earworms** from Home.
-3. **Sing it**, drop recordings on the page, or type a line.
-4. **Work on it** opens the song beside a conversation. **Extrapolate** does too, and asks Pi to take it three ways.
 
-**Voice memos.** macOS keeps Voice Memos' folder private. Select memos in Voice Memos and drag them onto the page, or into
-`~/Music/Earworms Inbox`, where **Bring them in** takes them all. They also show up by themselves if you give Full Disk
-Access to the app that runs the engine. The files are only read.
+**On the Mac that runs the engine,** the app and a song's pane are Earworms' own page, live: the one Chrome shows at the
+engine's address, with everything it has. Its README says how to use it. Inside Pi, **All songs** has two more buttons:
+**Work on it with Pi** opens a song beside a conversation, and **Take it three ways** asks Pi for three versions. What Pi
+changes shows in the page within a second, and Undo there takes it back.
+
+**Anywhere else** (a phone, another computer) the engine's page can't be reached, so the plugin's own views stand in: a list
+to sing, drop and type into, and a staff with the same gestures and keys. People who may only look at a song get that staff
+too, to play and not to change.
 
 **A draft is a guess.** Rhythm is only as right as the tempo, and a melody sung alone often reads at half or double. Tap
-along to the recording and press **Draft it again**, or tell Pi the tempo.
+along to the recording and draft it again, or tell Pi the tempo. Ask Pi for Workshop, where it hands the music back to you,
+or for Speedrun, where it runs with the idea.
 
-**In a song.** Click a bar to hear that one, then another to hear up to it. **Keys** plays the notation, edits included.
-**Voices** plays your recordings as you sang them. While it loops, an edit is heard from the same place. In **Workshop** Pi
-hands the music back to you; in **Speedrun** it runs with the idea.
-
-**Edit by hand**, as in MuseScore or Sibelius. Click a note or a rest to pick it.
-
-| To change | Mouse | Keys |
-| --- | --- | --- |
-| Pitch | drag up or down | ↑ ↓, with Shift an octave; A to G |
-| Length, of a rest too | drag the handle above it, or the palette | 3 4 5 6 7 for 16th to whole, `.` dots, `[` `]` by a 16th |
-| Place | drag sideways; a voice's first note takes the voice and its recording along | Option with ← → |
-| Which note | click, Shift-click for several | ← →, with Shift for several, ⌘A all |
-| Take out, write | Delete; the pencil | Backspace; a letter on a rest; N |
-| Words | the word field | ⌘L, Space for the next note, `-` carries the word over |
-| The rest | | ⌘C ⌘X ⌘V, ⌘Z ⇧⌘Z, Space plays |
-
-A longer note covers what follows it, and a shorter one leaves a rest. After a changed rest the next note comes in sooner or
-later and ends where it did. **Push** moves everything after it along instead, which takes a sung line off its recording.
-
-**Versions.** Pi tries alternatives as versions, each in a tab of its own. **Keep this version** makes the first song go
-that way, as one step you can undo.
-
-Edits made in Earworms' own page show up within a second and join the same undo history (100 steps a song, kept across
-restarts). Songs' sessions live in a project called Songbook. Set `EARWORMS_URL` in Pi's environment for an engine at
+Pi tries alternatives as versions, each a song of its own. **Keep this version** makes the first song go that way, as one
+step you can undo. Songs' sessions live in a project called Songbook. Set `EARWORMS_URL` in Pi's environment for an engine at
 another address.
 
 ## What it can't do yet
@@ -65,4 +47,5 @@ npm run test:page
 
 `contract.ts` is the song kind and the library. On the server: `engine-api.ts` speaks to the engine, `song-server.ts` follows
 and edits a song, `library-server.ts` the list and the sessions, `store.ts` the histories. `music.ts` is the edits,
-`worker.ts` and `partner.ts` the agent's tools and stance. On the page: `library-view.tsx`, `song-view.tsx` and `player.ts`.
+`worker.ts` and `partner.ts` the agent's tools and stance. On the page: `engine-frame.tsx` shows the engine's; `library-view.tsx`,
+`song-view.tsx`, `staff.tsx`, `palette.tsx` and `player.ts` are what stands in for it.

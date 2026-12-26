@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { DESKTOP, openPage, owner, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
+import { openPage, owner, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
 import type { Score } from "../contract.ts";
 import { realEngine, TAKE } from "./real-engine.ts";
 
@@ -38,10 +38,7 @@ const CODES: Readonly<Record<string, number>> = {
 	Escape: 27,
 };
 
-for (const [name, viewport] of [
-	["desktop", DESKTOP],
-	["phone", PHONE],
-] as const) {
+for (const [name, viewport] of [["phone", PHONE]] as const) {
 	it(`edits notes and rests as notation programs do, on a ${name}`, async (t) => {
 		const engine = await realEngine(LINE);
 		process.env.EARWORMS_URL = engine.url;
