@@ -1,6 +1,8 @@
-// The Earworms kind (`beane.earworms.score`): the score of the Earworms engine on this machine, seen, played and edited by
-// people and agents. The engine owns the score, its takes and its engraving; this kind mirrors them live and adds an
-// undo history shared by everyone, the agent included. Data only: every facet imports it.
+// The Earworms plugin's contract. A song (`beane.earworms.song`) is one song of the Earworms engine on this machine, seen,
+// played and edited by people and agents. The engine owns its notes, recordings and engraving; the kind mirrors them live
+// and adds an undo history shared by everyone, the agent included. The library (`beane.earworms.library`) is the owner's: every
+// song and scrap, the recordings waiting to come in, and the way from a scrap to a session of its own. Data only: every
+// facet imports it.
 
 import {
 	arr,
@@ -12,42 +14,80 @@ import {
 	lit,
 	method,
 	nullable,
+	num,
 	obj,
 	oneOf,
 	opt,
 	participant,
+	Server,
 	type Static,
 	str,
+	ThingId,
 	union,
 	viewer,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { earwormsPlugin } from "./plugin.ts";
 
-/** What the engine holds today (`notation.py`): one bar of 4/4 in sixteenths, one note at a time per voice. */
+/** What the engine holds (`notation.py`): 4/4 in sixteenths, one note at a time per voice. */
 export const BAR = 16;
+export const BARS_MAX = 128;
 export const VOICES_MAX = 12;
 export const PITCH_MIN = 24;
 export const PITCH_MAX = 96;
 
+/** A song's id in the engine: `main`, the song from before there were several, or twelve hex digits. */
+export const EngineSong = str({ pattern: "^(main|[0-9a-f]{12})$" });
+
 export const Clef = oneOf("auto", "treble", "alto", "tenor", "bass");
 
-/** A note as the engine stores it. */
+/** A note as the engine stores it, in sixteenths from the start of the song. */
 export const Note = obj({ pitch: int(), start: int(), length: int(), word: str() });
 export type Note = Static<typeof Note>;
 
-/** A voice as the engine stores it; `audio` names the take it was sung in. */
-export const Part = obj({ clef: Clef, name: str(), audio: nullable(str()), notes: arr(Note) });
+/** Whole bars of a recording: `bars` of them from bar `start` of the take, heard at bar `at` of the song (from 0). */
+export const Clip = obj({ audio: str(), at: int(), start: int(), bars: int() });
+export type Clip = Static<typeof Clip>;
+
+/** A voice as the engine stores it; one with clips was sung. */
+export const Part = obj({ clef: Clef, name: str(), clips: arr(Clip), notes: arr(Note) });
 export type Part = Static<typeof Part>;
 
-export const Score = obj({ title: str(), bpm: int(), parts: arr(Part) });
+/** A named place in the form, at bar `bar` (from 0). */
+export const Section = obj({ name: str(), bar: int() });
+
+export const Score = obj({ title: str(), bpm: num(), bars: int(), sections: arr(Section), parts: arr(Part) });
 export type Score = Static<typeof Score>;
 
-/** The engine's score as last seen. `offline` keeps nothing: what isn't reachable isn't shown as current. */
+/** Where a song came from. */
+export const About = obj({
+	/** The recording it was drafted from, as it was named; `null`: none. */
+	source: nullable(str()),
+	/** Whether that recording can be drafted again at another tempo. */
+	recording: bool(),
+	/** The words heard in it. */
+	heard: str(),
+	/** What its maker wrote when they threw it in. */
+	note: str(),
+	/** The song this is another version of. */
+	version_of: nullable(str()),
+});
+
+/** The engine's song as last seen. `offline` keeps nothing: what isn't reachable isn't shown as current. */
 export const Song = union([
 	obj({ kind: lit("connecting") }),
 	obj({ kind: lit("offline"), url: str() }),
-	obj({ kind: lit("ready"), url: str(), revision: str(), score: Score, svg: str() }),
+	obj({ kind: lit("gone") }),
+	obj({
+		kind: lit("ready"),
+		url: str(),
+		song: str(),
+		revision: str(),
+		score: Score,
+		svg: str(),
+		about: About,
+	}),
 ]);
 export type Song = Static<typeof Song>;
 
@@ -59,76 +99,134 @@ export const Mode = oneOf("workshop", "speedrun");
 export type Mode = Static<typeof Mode>;
 
 const Voice = described(int({ min: 1, max: VOICES_MAX }), "The voice's number, counted from 1 at the top staff");
-const At = described(int({ min: 0, max: BAR - 1 }), "Sixteenths from the start of the bar: 0 is beat 1, 4 is beat 2");
-const Length = described(int({ min: 1, max: BAR }), "In sixteenths: 4 is a quarter note");
+const Bar = described(int({ min: 1, max: BARS_MAX }), "The bar's number, counted from 1 as musicians do");
+const At = described(
+	int({ min: 0, max: BAR - 1 }),
+	"Where in the bar, in sixteenths: 0 is beat 1, 4 is beat 2, 6 is the and of 2",
+);
+const Length = described(
+	int({ min: 1, max: BAR * BARS_MAX }),
+	"In sixteenths: 4 is a quarter note; may cross barlines",
+);
 const Pitch = described(str({ min: 2, max: 6 }), "Name and octave, such as C4 (middle C), F#3 or Bb2");
 const Word = described(str({ max: 96 }), "The syllable sung on this note");
 const Name = str({ min: 1, max: 96 });
+const Count = int({ min: 1, max: BARS_MAX });
 
 /** A note as an edit writes it. */
-export const NewNote = obj({ pitch: Pitch, at: At, length: Length, word: opt(Word) });
+export const NewNote = obj({ bar: Bar, at: At, pitch: Pitch, length: Length, word: opt(Word) });
 export type NewNote = Static<typeof NewNote>;
 
-const VoiceNotes = arr(NewNote, { max: BAR });
+const VoiceNotes = arr(NewNote, { max: 1024 });
 
 /** One musical change. Ops of one edit apply in order, all or none. */
 export const Op = union([
 	obj({
 		op: lit("change_note"),
 		voice: Voice,
+		bar: Bar,
 		at: At,
 		pitch: opt(Pitch),
-		to: opt(described(int({ min: 0, max: BAR - 1 }), "Where the note moves, in sixteenths")),
+		to: opt(described(obj({ bar: Bar, at: At }), "Where the note moves")),
 		length: opt(Length),
 		word: opt(Word),
 	}),
-	obj({ op: lit("add_note"), voice: Voice, note: NewNote }),
-	obj({ op: lit("remove_note"), voice: Voice, at: At }),
+	obj({ op: lit("add_notes"), voice: Voice, notes: VoiceNotes }),
+	obj({ op: lit("remove_note"), voice: Voice, bar: Bar, at: At }),
 	obj({
 		op: lit("transpose"),
 		voice: Voice,
 		semitones: int({ min: -48, max: 48 }),
-		only: opt(described(arr(int({ min: 0, max: BAR - 1 })), "Only the notes at these positions; left out, all")),
+		from_bar: opt(Bar),
+		to_bar: opt(described(int({ min: 1, max: BARS_MAX }), "The last bar moved; both left out: the whole voice")),
 	}),
-	obj({ op: lit("set_notes"), voice: Voice, notes: VoiceNotes }),
+	obj({
+		op: lit("set_notes"),
+		voice: Voice,
+		from_bar: described(int({ min: 1, max: BARS_MAX }), "The first bar rewritten"),
+		to_bar: described(int({ min: 1, max: BARS_MAX }), "The last bar rewritten; notes starting in other bars stay"),
+		notes: VoiceNotes,
+	}),
 	obj({
 		op: lit("set_lyrics"),
 		voice: Voice,
-		words: described(arr(str({ max: 96 })), "One syllable per note, in order; '' for none"),
+		from_bar: opt(Bar),
+		words: described(
+			arr(str({ max: 96 }), { max: 1024 }),
+			"One syllable per note, in order from `from_bar` (else the start); '' for none; notes past the last keep theirs",
+		),
 	}),
 	obj({ op: lit("add_voice"), name: Name, clef: opt(Clef), notes: VoiceNotes }),
 	obj({ op: lit("remove_voice"), voice: Voice }),
 	obj({ op: lit("rename_voice"), voice: Voice, name: Name }),
 	obj({ op: lit("set_clef"), voice: Voice, clef: Clef }),
 	obj({ op: lit("set_title"), title: Name }),
-	obj({ op: lit("set_tempo"), bpm: int({ min: 45, max: 200 }) }),
+	obj({ op: lit("set_tempo"), bpm: num({ min: 45, max: 200 }) }),
+	obj({
+		op: lit("add_bars"),
+		before: opt(described(int({ min: 1, max: BARS_MAX }), "Empty bars go in before this one; left out, at the end")),
+		count: Count,
+	}),
+	obj({ op: lit("remove_bars"), from_bar: Bar, count: Count }),
+	obj({
+		op: lit("copy_bars"),
+		from_bar: Bar,
+		count: Count,
+		before: opt(
+			described(
+				int({ min: 1, max: BARS_MAX }),
+				"The copy (every voice, its recordings too) goes in before this bar; left out, at the end",
+			),
+		),
+		times: opt(int({ min: 1, max: 32 })),
+	}),
+	obj({ op: lit("set_section"), bar: Bar, name: described(str({ max: 96 }), "Verse, Bridge…; '' takes it away") }),
 ]);
 export type Op = Static<typeof Op>;
 
 /** What an edit takes; `EditArgs` is it whole. */
-export const EDIT_FIELDS = { revision: str(), label: str({ min: 1, max: 80 }), ops: arr(Op, { min: 1, max: 64 }) };
+export const EDIT_FIELDS = {
+	revision: str(),
+	label: str({ min: 1, max: 80 }),
+	ops: arr(Op, { min: 1, max: 128 }),
+};
 export const EditArgs = obj(EDIT_FIELDS);
+
+/** What a new draft of the recording takes. */
+export const REDRAFT_FIELDS = {
+	revision: str(),
+	bpm: opt(described(num({ min: 45, max: 200 }), "The tempo they sang at; left out, guessed again")),
+	pickup: opt(described(int({ min: 0, max: BAR - 1 }), "How many sixteenths come before the first full bar")),
+};
+export const RedraftArgs = obj(REDRAFT_FIELDS);
 
 /** What an edit, an undo or a redo did: `did` is `null` when nothing changed. */
 export const Done = obj({ did: nullable(str()), revision: str() });
 
-/** The score's one view. */
-export const ScoreView = earwormsPlugin.view("score");
+export const SongView = earwormsPlugin.view("song");
 
-export const ScoreKind = earwormsPlugin.thing("score", {
+export const SongKind = earwormsPlugin.thing("song", {
 	version: 1,
 	make: { atLeast: editor },
+	/** The engine's song to show; left out, a new one. */
+	input: obj({ song: opt(EngineSong) }),
 	state: { song: Song, history: History, mode: Mode },
 	methods: {
-		/** The score, asked of the engine now (the state follows it about a second behind). */
+		/** The song, asked of the engine now (the state follows it about a second behind). */
 		look: method(obj({}), Song),
-		/** A recorded take's WAV, base64: its bytes never change. */
+		/** A recording's WAV, base64: its bytes never change. */
 		take: method(obj({ audio: str({ pattern: "^[a-f0-9]{32}\\.wav$" }) }), str()),
-		/** Applies `ops` to the score at `revision`, all or none, as one step of the history. */
+		/** Applies `ops` to the song at `revision`, all or none, as one step of the history. */
 		edit: method(EditArgs, Done),
+		/** Drafts the recording's notes again, as one step of the history. */
+		redraft: method(RedraftArgs, Done),
 		undo: method(obj({}), Done),
 		redo: method(obj({}), Done),
 		setMode: method(obj({ mode: Mode })),
+		/** Copies the song as it is now into another version of it; answers the engine's id for that. */
+		version: method(obj({ title: Name }), obj({ song: str() })),
+		/** Makes the song this is a version of be as this one is, as one step of that song's history. */
+		keep: method(obj({}), Done),
 	},
 	ticks: {
 		read: {
@@ -138,20 +236,107 @@ export const ScoreKind = earwormsPlugin.thing("score", {
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["read", "edit", "undo", "redo", "setMode"],
+			gives: ["read", "edit", "redraft", "undo", "redo", "setMode", "version", "keep"],
 			atLeast: participant,
 		},
 	},
 });
 
-export type ScoreId = IdOf<typeof ScoreKind>;
-export const ScoreId = str<ScoreId>();
+export type SongId = IdOf<typeof SongKind>;
+export const SongId = str<SongId>();
 
-/** A voice as the agent reads it: names, not MIDI numbers. */
+/** A voice as the agent reads it: names and bars, not MIDI numbers. */
 export const ShownVoice = obj({
 	voice: int(),
 	name: str(),
 	clef: Clef,
-	sung: described(bool(), "Has a recorded take, which keeps its original pitch and timing whatever the notes say"),
-	notes: arr(obj({ at: int(), beat: str(), pitch: str(), length: int(), word: str() })),
+	sung_in_bars: described(
+		arr(arr(int())),
+		"First and last bar of each recording: it keeps its original pitch and timing whatever the notes say",
+	),
+	notes: described(arr(str()), "Each as `bar.beat (at) pitch xlength word`, such as `3.2& (6) F#4 x4 couch`"),
+});
+
+/** A song as the library lists it. */
+export const LibrarySong = obj({
+	song: str(),
+	title: str(),
+	bpm: num(),
+	bars: int(),
+	voices: arr(str()),
+	words: str(),
+	note: str(),
+	heard: str(),
+	source: nullable(str()),
+	/** When it was recorded (else made), and last changed: seconds since 1970. */
+	made: num(),
+	changed: num(),
+	shelved: bool(),
+	version_of: nullable(str()),
+});
+export type LibrarySong = Static<typeof LibrarySong>;
+
+/** A recording waiting in the inbox folder or in Voice Memos. */
+export const Waiting = obj({ id: str(), name: str(), place: oneOf("inbox", "voice_memos"), recorded: num() });
+
+const Place = oneOf("ready", "missing", "blocked");
+
+/** Everything the library shows. */
+export const Shelf = union([
+	obj({ kind: lit("connecting") }),
+	obj({ kind: lit("offline"), url: str() }),
+	obj({
+		kind: lit("ready"),
+		songs: arr(LibrarySong),
+		waiting: arr(Waiting),
+		inbox: str(),
+		places: obj({ inbox: Place, voice_memos: Place }),
+	}),
+]);
+export type Shelf = Static<typeof Shelf>;
+
+/** How much of a recording one `add` carries, in base64 characters: under the 1 MiB a page may send at once. */
+export const CHUNK = 600_000;
+
+/** Where a song is worked on: its session, and the song in it. */
+export const Opened = obj({ workspace: WorkspaceId, thing: ThingId });
+
+/** The library app at Home. */
+export const EarwormsApp = earwormsPlugin.view("library");
+
+/** The owner's library of songs and scraps (see the file's head). */
+export const Library = earwormsPlugin.remote("library", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { shelf: Shelf },
+	methods: {
+		/** A scrap in words: a line, a title, an idea. Answers its song. */
+		scrap: method(obj({ text: str({ min: 1, max: 4000 }) }), obj({ song: str() })),
+		/**
+		 * A piece of a recording, in order; the last one makes the song (`null` before it). The same recording again is the
+		 * same song (`known`).
+		 */
+		add: method(
+			obj({
+				upload: str({ min: 8, max: 64 }),
+				name: str({ min: 1, max: 200 }),
+				recorded: nullable(num()),
+				data: str({ max: CHUNK }),
+				last: bool(),
+			}),
+			nullable(obj({ song: str(), title: str(), known: bool() })),
+		),
+		/** Takes in a waiting recording. The file stays where it is. */
+		bring: method(obj({ id: str({ max: 64 }) }), obj({ song: str(), title: str(), known: bool() })),
+		shelve: method(obj({ song: EngineSong, shelved: bool() })),
+		/** A song's score and recordings, to hear it from the list. */
+		score: method(obj({ song: EngineSong }), Score),
+		take: method(obj({ audio: str({ pattern: "^[a-f0-9]{32}\\.wav$" }) }), str()),
+		/** The session a song is worked on in, made when it has none. */
+		open: method(obj({ song: EngineSong }), Opened),
+		/** Opens a song and asks its agent to take it three ways. */
+		extrapolate: method(obj({ song: EngineSong, requestId: str({ min: 8, max: 64 }) }), Opened),
+	},
 });

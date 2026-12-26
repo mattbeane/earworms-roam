@@ -1,18 +1,29 @@
 // Playback in the page. The keys sound and the mix follow Earworms' own player (`web/audio.js`: `tine`, `mix`), so a song
-// sounds the same in both. A song edited while it plays carries on from the same place in the bar.
+// sounds the same in both. A song edited while it plays carries on from the same place; some of its bars can loop alone.
 
 import { BAR, type Score } from "./contract.ts";
 
 /** What sounds: the notation, the recorded takes (written voices on keys), or both. */
 export type Sound = "keys" | "takes" | "both";
 
-export type Options = { readonly sound: Sound; readonly muted: ReadonlySet<number>; readonly loop: boolean };
+export type Options = {
+	readonly sound: Sound;
+	readonly muted: ReadonlySet<number>;
+	readonly loop: boolean;
+	/** Only these bars, from 0, the last one included; `null`: the whole song. */
+	readonly bars: Bars | null;
+};
+export type Bars = { readonly from: number; readonly to: number };
 
 export class Player {
 	#context: AudioContext | undefined;
 	#source: AudioBufferSourceNode | undefined;
 	#startedAt = 0;
-	#duration = 0;
+	/** What plays, in seconds of the song: from `#from` to `#to`, again and again while `#loop`. */
+	#from = 0;
+	#to = 0;
+	/** A sixteenth, in seconds. */
+	#tick = 0;
 	#loop = false;
 	/** The newest `play` or `stop`: a mix that finishes after it is dropped. */
 	#turn = 0;
@@ -26,6 +37,12 @@ export class Player {
 		this.#ended = ended;
 	}
 
+	/** Opens the sound from a press, for a song that is fetched before it plays. */
+	wake(): void {
+		this.#context ??= new AudioContext({ latencyHint: "interactive" });
+		void this.#context.resume();
+	}
+
 	/** Plays `score`; `resume` carries on from the place it is at now. Call it from a click: browsers ask for one. */
 	async play(score: Score, options: Options, resume = false): Promise<void> {
 		this.#turn += 1;
@@ -35,11 +52,18 @@ export class Player {
 		await context.resume();
 		const buffer = await this.#mix(context, score, options);
 		if (turn !== this.#turn) return;
-		const place = resume ? (this.position() ?? 0) : 0;
+		const tick = 15 / score.bpm;
+		const from = (options.bars?.from ?? 0) * BAR * tick;
+		const to = Math.min(buffer.duration, ((options.bars?.to ?? score.bars - 1) + 1) * BAR * tick);
+		const was = resume ? this.position() : undefined;
+		const at = was === undefined ? from : was * tick;
+		const start = at >= from && at < to - 0.01 ? at : from;
 		this.#silence();
 		const source = context.createBufferSource();
 		source.buffer = buffer;
 		source.loop = options.loop;
+		source.loopStart = from;
+		source.loopEnd = to;
 		source.connect(context.destination);
 		source.onended = () => {
 			if (this.#source !== source) return;
@@ -47,18 +71,22 @@ export class Player {
 			this.#ended();
 		};
 		const when = context.currentTime + 0.025;
-		source.start(when, place * buffer.duration);
+		if (options.loop) source.start(when, start);
+		else source.start(when, start, to - start);
 		this.#source = source;
-		this.#startedAt = when - place * buffer.duration;
-		this.#duration = buffer.duration;
+		this.#startedAt = when - (start - from);
+		this.#from = from;
+		this.#to = to;
+		this.#tick = tick;
 		this.#loop = options.loop;
 	}
 
-	/** Where in the bar the song is, 0 to 1; `undefined` while nothing plays. */
+	/** Where the song is, in sixteenths from its start; `undefined` while nothing plays. */
 	position(): number | undefined {
 		if (this.#source === undefined || this.#context === undefined) return undefined;
-		const bars = Math.max(0, (this.#context.currentTime - this.#startedAt) / this.#duration);
-		return this.#loop ? bars % 1 : Math.min(bars, 0.9999);
+		const played = Math.max(0, this.#context.currentTime - this.#startedAt);
+		const length = this.#to - this.#from;
+		return (this.#from + (this.#loop ? played % length : Math.min(played, length - 0.001))) / this.#tick;
 	}
 
 	stop(): void {
@@ -80,16 +108,25 @@ export class Player {
 
 	async #mix(context: AudioContext, score: Score, { sound, muted }: Options): Promise<AudioBuffer> {
 		const tick = 15 / score.bpm;
-		const buffer = context.createBuffer(1, Math.round(context.sampleRate * BAR * tick), context.sampleRate);
+		const buffer = context.createBuffer(
+			1,
+			Math.round(context.sampleRate * score.bars * BAR * tick),
+			context.sampleRate,
+		);
 		const out = buffer.getChannelData(0);
 		await Promise.all(
-			score.parts.map(async ({ audio, notes }, i) => {
+			score.parts.map(async ({ clips, notes }, i) => {
 				if (muted.has(i)) return;
-				if (sound !== "keys" && audio !== null) {
-					const take = (await this.#load(context, audio)).getChannelData(0);
-					for (let j = 0; j < Math.min(take.length, out.length); j++) out[j]! += take[j]! * 0.72;
+				if (sound !== "keys") {
+					const bar = context.sampleRate * BAR * tick;
+					for (const clip of clips) {
+						const take = (await this.#load(context, clip.audio)).getChannelData(0);
+						const [from, to] = [Math.round(clip.start * bar), Math.round(clip.at * bar)];
+						const count = Math.min(Math.round(clip.bars * bar), take.length - from, out.length - to);
+						for (let j = 0; j < count; j++) out[to + j]! += take[from + j]! * 0.72;
+					}
 				}
-				if (sound !== "takes" || audio === null) {
+				if (sound !== "takes" || clips.length === 0) {
 					for (const { start, length, pitch } of notes) {
 						tine(out, context.sampleRate, start * tick, length * tick, pitch);
 					}

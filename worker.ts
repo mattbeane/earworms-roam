@@ -1,12 +1,14 @@
-// The Earworms kind on a session's worker: the agent's tools (make, read, edit, undo, redo, mode) and, while the session
-// holds a score, a prompt section saying how to be this person's songwriting partner in the mode the score is in.
+// The song kind on a session's worker: the agent's tools (make, read, edit, redraft, undo, redo, version, keep, mode) and,
+// while the session holds a song, a prompt section saying how to be this person's songwriting partner in its mode.
 
 import {
 	agentTool,
 	arr,
+	bool,
 	defineFacet,
 	int,
 	nullable,
+	num,
 	obj,
 	opt,
 	str,
@@ -26,37 +28,66 @@ import {
 	thingTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { Done, EDIT_FIELDS, Mode, ScoreId, ScoreKind, ShownVoice } from "./contract.ts";
-import { beatName, pitchName } from "./music.ts";
+import { Done, EDIT_FIELDS, Mode, REDRAFT_FIELDS, Section, ShownVoice, SongId, SongKind } from "./contract.ts";
+import { noteLine } from "./music.ts";
 import { partnerPrompt } from "./partner.ts";
 
-const SCORE_FROM = `\`score\` from ${agentTool(Workspace.name, "things")} or a make's answer`;
+const OPEN = agentTool(Workspace.name, "open");
+const SONG_FROM = `\`song\` from ${agentTool(Workspace.name, "things")} or a make's answer`;
 
 const INSTRUCTIONS = [
-	"Read, then edit with the `revision` you read. A refusal that the score changed means someone edited it: read again.",
-	"Positions and lengths are sixteenths of one 4/4 bar: at 0, 4, 8, 12 are beats 1 to 4. A note is named by its voice and where it starts.",
-	"One edit is one step of the undo history, which people share with you: put a whole musical idea in one edit and label it as a musician would ('walk the bass up to F#').",
-	"The engine holds one bar, one note at a time per voice, 12 voices, C1 to C7, no triplets. It spells accidentals with sharps only and has no key signature or chord symbols: write chords as several voices. Every written voice plays on the same keys sound.",
-	"A voice with a take (`sung`) keeps its recording as sung: edits to its notes are heard in Keys. Never replace a sung voice's notes with an invention of yours unless asked; add a voice.",
-	"You can't hear audio or play the score for the person: they press Play.",
+	"Read, then edit with the `revision` you read. A refusal that the song changed means someone edited it: read again.",
+	"A song is 4/4 in sixteenths, 1 to 128 bars. A note is named by its voice, its `bar` (from 1) and where in the bar it " +
+		"starts (`at`: 0, 4, 8, 12 are beats 1 to 4). Notes may be held over barlines.",
+	"One edit is one step of the undo history, which people share with you: put a whole musical idea in one edit and label " +
+		"it as a musician would ('walk the bass up to F#').",
+	"Build form with bars: copy_bars repeats a phrase with its recordings, add_bars makes room, set_section names a verse. " +
+		"Then vary the copies: a song that only repeats is a loop.",
+	"What the engine can't hold: triplets and swing, other meters, key signatures and flats (it spells sharps), chord " +
+		"symbols, dynamics. A voice sings one note at a time: write chords as several voices. Every written voice plays on " +
+		"the same keys sound, so say what instrument you mean in its name.",
+	"A sung voice keeps its recording as sung; edits to its notes are heard in Keys. Never replace a sung voice's notes with " +
+		"an invention of yours unless asked; add a voice.",
+	"A song drafted from a recording is a guess: pitches near right, rhythm as good as its tempo. If it reads wrong, the " +
+		"tempo is probably half, double or off: ask them for it (or how it counts in) and redraft before fixing notes. " +
+		"Redraft replaces that voice's notes, so do it before editing them.",
+	`To show alternatives, make a version, edit that, and show it with ${OPEN}: each opens beside the first, so they can ` +
+		"hear one against the other. keep makes the first song be as a version is, as one undoable step there.",
+	"You can't hear audio or play the song for the person: they press Play.",
 ].join("\n");
 
 export default defineFacet((_host, self) => {
-	thingTools(self, ScoreKind, {
-		description: "Earworms: the person's song in progress as staff notation; read it, edit it musically, undo.",
+	thingTools(self, SongKind, {
+		description: "Earworms: the person's songs as staff notation; read one, edit it musically, undo, try versions.",
 		instructions: INSTRUCTIONS,
-		tools: ({ here }) => [make(here), read(), edit(), step("undo"), step("redo"), mode()],
+		tools: ({ here }) => [
+			make(here),
+			read(),
+			edit(),
+			redraft(),
+			step("undo"),
+			step("redo"),
+			version(here),
+			keep(),
+			mode(),
+		],
 	});
-	thingHarness(self, ScoreKind, (things) => ({
+	thingHarness(self, SongKind, (things) => ({
 		prompt: [
 			{
 				key: "songwriting",
 				render: () => {
-					const nearest = things.at(-1);
-					const held = nearest === undefined ? undefined : withTicks(nearest.ref, "read");
-					return nearest === undefined || held === undefined
-						? undefined
-						: partnerPrompt(nearest.thing, held.mode.value, agentTool(ScoreKind.name, "read"));
+					const held = things.flatMap(({ thing, ref }) => {
+						const song = withTicks(ref, "read");
+						return song === undefined ? [] : [{ thing, song }];
+					});
+					const nearest = held.at(-1);
+					if (nearest === undefined) return undefined;
+					return partnerPrompt({
+						names: held.map(({ thing, song }) => `“${song.name.value}” (\`${thing}\`)`),
+						mode: nearest.song.mode.value,
+						read: agentTool(SongKind.name, "read"),
+					});
 				},
 			},
 		],
@@ -67,13 +98,22 @@ function make(here: SessionObjects["here"]) {
 	return defineTool({
 		name: "make",
 		description:
-			`Makes a view of the Earworms score in your session, or in a place (${WORKSPACE_FROM}). Every one shows the same ` +
-			`engine's score. Answers \`{ score }\`; show it with ${agentTool(Workspace.name, "open")}. ${MAKER_NOTE}`,
-		parameters: obj({ workspace: opt(WorkspaceId), name: str({ min: 1, max: 200 }) }),
-		structuredOutputSchema: obj({ score: ScoreId }),
+			`Starts a new, empty song in your session, or in a place (${WORKSPACE_FROM}). Answers \`{ song }\`; show it ` +
+			`with ${OPEN}. ${MAKER_NOTE}`,
+		parameters: obj({ workspace: opt(WorkspaceId), name: str({ min: 1, max: 96 }) }),
+		structuredOutputSchema: obj({ song: SongId }),
 		execute: async ({ workspace, name }, _api, context) =>
 			answered({
-				score: await chord((ctx) => makeAsAgents(here, workspace, ScoreKind, { name, input: {} }, ctx), context),
+				song: await chord(async (ctx) => {
+					const song = await makeAsAgents(here, workspace, SongKind, { name, input: {} }, ctx);
+					const ref = await getThingWith(SongKind, song, "write", ctx);
+					const now = await ref.look({}, ctx);
+					if (now.kind === "ready") {
+						const ops = [{ op: "set_title" as const, title: name }];
+						await ref.edit({ revision: now.revision, label: "name it", ops }, ctx);
+					}
+					return song;
+				}, context),
 			}),
 	});
 }
@@ -82,10 +122,13 @@ function make(here: SessionObjects["here"]) {
 const Shown = obj({
 	revision: str(),
 	title: str(),
-	bpm: int(),
+	bpm: num(),
+	bars: int(),
+	sections: arr(Section),
 	mode: Mode,
 	undo: nullable(str()),
 	redo: nullable(str()),
+	from: obj({ recording: nullable(str()), can_redraft: bool(), heard: str(), note: str(), is_a_version: bool() }),
 	voices: arr(ShownVoice),
 });
 
@@ -93,38 +136,45 @@ function read() {
 	return defineTool({
 		name: "read",
 		description:
-			`Reads the song (${SCORE_FROM}): its voices with every note, the \`revision\` an edit needs, what undo and redo ` +
-			"would act on, and the mode you work in.",
-		parameters: obj({ score: ScoreId }),
+			`Reads a song (${SONG_FROM}): its form, its voices with every note (or those of bars \`from_bar\` to \`to_bar\`), ` +
+			"the `revision` an edit needs, what undo and redo would act on, where it came from, and the mode you work in. " +
+			"Section bars count from 1.",
+		parameters: obj({ song: SongId, from_bar: opt(int({ min: 1 })), to_bar: opt(int({ min: 1 })) }),
 		structuredOutputSchema: Shown,
 		replay: "safe",
-		execute: async ({ score }, _api, context) =>
+		execute: async ({ song, from_bar = 1, to_bar = Number.POSITIVE_INFINITY }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					const ref = await getThingWith(ScoreKind, score, "read", ctx);
-					const song = await ref.look({}, ctx);
-					if (song.kind !== "ready") {
+					const ref = await getThingWith(SongKind, song, "read", ctx);
+					const now = await ref.look({}, ctx);
+					if (now.kind === "gone") throw new Error("This song is no longer in the Earworms library.");
+					if (now.kind !== "ready") {
 						throw new Error("Earworms isn't running. Ask the person to open Earworms.command, then read again.");
 					}
+					const { score, about } = now;
+					const inside = (start: number) => start >= (from_bar - 1) * 16 && start < to_bar * 16;
 					return {
-						revision: song.revision,
-						title: song.score.title,
-						bpm: song.score.bpm,
+						revision: now.revision,
+						title: score.title,
+						bpm: score.bpm,
+						bars: score.bars,
+						sections: score.sections.map(({ name, bar }) => ({ name, bar: bar + 1 })),
 						mode: ref.mode.value,
 						undo: ref.history.value.undo,
 						redo: ref.history.value.redo,
-						voices: song.score.parts.map(({ name, clef, audio, notes }, i) => ({
+						from: {
+							recording: about.source,
+							can_redraft: about.recording,
+							heard: about.heard,
+							note: about.note,
+							is_a_version: about.version_of !== null,
+						},
+						voices: score.parts.map(({ name, clef, clips, notes }, i) => ({
 							voice: i + 1,
 							name,
 							clef,
-							sung: audio !== null,
-							notes: notes.map(({ start, pitch, length, word }) => ({
-								at: start,
-								beat: beatName(start),
-								pitch: pitchName(pitch),
-								length,
-								word,
-							})),
+							sung_in_bars: clips.map(({ at, bars }) => [at + 1, at + bars]),
+							notes: notes.filter(({ start }) => inside(start)).map(noteLine),
 						})),
 					};
 				}, context),
@@ -136,14 +186,29 @@ function edit() {
 	return defineTool({
 		name: "edit",
 		description:
-			`Edits the song (${SCORE_FROM}) at the \`revision\` you read: \`ops\` apply in order, all or none, as one step ` +
-			"of the undo history named `label`. Answers `{ did, revision }`: the new revision, ready for the next edit; " +
-			"`did` is null when nothing changed.",
-		parameters: obj({ score: ScoreId, ...EDIT_FIELDS }),
+			`Edits a song (${SONG_FROM}) at the \`revision\` you read: \`ops\` apply in order, all or none, as one step of ` +
+			"the undo history named `label`. Answers `{ did, revision }`: the new revision, ready for the next edit; `did` " +
+			"is null when nothing changed.",
+		parameters: obj({ song: SongId, ...EDIT_FIELDS }),
 		structuredOutputSchema: Done,
-		execute: async ({ score, ...args }, _api, context) =>
+		execute: async ({ song, ...args }, _api, context) =>
 			answered(
-				await chord(async (ctx) => (await getThingWith(ScoreKind, score, "write", ctx)).edit(args, ctx), context),
+				await chord(async (ctx) => (await getThingWith(SongKind, song, "write", ctx)).edit(args, ctx), context),
+			),
+	});
+}
+
+function redraft() {
+	return defineTool({
+		name: "redraft",
+		description:
+			`Listens again to the recording a song (${SONG_FROM}) was drafted from, at the tempo the person says it has, and ` +
+			"replaces that voice's notes and the song's tempo and length: one undoable step. Answers `{ did, revision }`.",
+		parameters: obj({ song: SongId, ...REDRAFT_FIELDS }),
+		structuredOutputSchema: Done,
+		execute: async ({ song, ...args }, _api, context) =>
+			answered(
+				await chord(async (ctx) => (await getThingWith(SongKind, song, "write", ctx)).redraft(args, ctx), context),
 			),
 	});
 }
@@ -152,13 +217,46 @@ function step(way: "undo" | "redo") {
 	return defineTool({
 		name: way,
 		description:
-			`${way === "undo" ? "Takes back the newest" : "Brings back the last undone"} edit of the song (${SCORE_FROM}), ` +
+			`${way === "undo" ? "Takes back the newest" : "Brings back the last undone"} edit of a song (${SONG_FROM}), ` +
 			"whoever made it. Answers `{ did, revision }`: the edit's label, null when there was none.",
-		parameters: obj({ score: ScoreId }),
+		parameters: obj({ song: SongId }),
 		structuredOutputSchema: Done,
-		execute: async ({ score }, _api, context) =>
+		execute: async ({ song }, _api, context) =>
 			answered(
-				await chord(async (ctx) => (await getThingWith(ScoreKind, score, "write", ctx))[way]({}, ctx), context),
+				await chord(async (ctx) => (await getThingWith(SongKind, song, "write", ctx))[way]({}, ctx), context),
+			),
+	});
+}
+
+function version(here: SessionObjects["here"]) {
+	return defineTool({
+		name: "version",
+		description:
+			`Copies a song (${SONG_FROM}) as it is now into another version of it, in your session, to try something on ` +
+			`without touching the first. Answers \`{ song }\`: the version, to read, edit and show with ${OPEN}.`,
+		parameters: obj({ song: SongId, title: str({ min: 1, max: 96 }) }),
+		structuredOutputSchema: obj({ song: SongId }),
+		execute: async ({ song, title }, _api, context) =>
+			answered({
+				song: await chord(async (ctx) => {
+					const made = await (await getThingWith(SongKind, song, "write", ctx)).version({ title }, ctx);
+					return makeAsAgents(here, undefined, SongKind, { name: title, input: { song: made.song } }, ctx);
+				}, context),
+			}),
+	});
+}
+
+function keep() {
+	return defineTool({
+		name: "keep",
+		description:
+			`Makes the first song be as this version (${SONG_FROM}) is, all but its title, as one step of the first song's ` +
+			"undo history: only when the person chose it. Answers `{ did, revision }` of the first song.",
+		parameters: obj({ song: SongId }),
+		structuredOutputSchema: Done,
+		execute: async ({ song }, _api, context) =>
+			answered(
+				await chord(async (ctx) => (await getThingWith(SongKind, song, "write", ctx)).keep({}, ctx), context),
 			),
 	});
 }
@@ -166,12 +264,12 @@ function step(way: "undo" | "redo") {
 function mode() {
 	return defineTool({
 		name: "mode",
-		description: `Sets how you and the person work on the song (${SCORE_FROM}): only when they ask for the switch.`,
-		parameters: obj({ score: ScoreId, mode: Mode }),
+		description: `Sets how you and the person work on a song (${SONG_FROM}): only when they ask for the switch.`,
+		parameters: obj({ song: SongId, mode: Mode }),
 		structuredOutputSchema: obj({ mode: Mode }),
-		execute: async ({ score, mode: next }, _api, context) => {
+		execute: async ({ song, mode: next }, _api, context) => {
 			await chord(
-				async (ctx) => (await getThingWith(ScoreKind, score, "write", ctx)).setMode({ mode: next }, ctx),
+				async (ctx) => (await getThingWith(SongKind, song, "write", ctx)).setMode({ mode: next }, ctx),
 				context,
 			);
 			return answered({ mode: next });

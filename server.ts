@@ -1,35 +1,54 @@
-// The Earworms kind on the server: the engine's score and history (`engine.ts`), and how each score's people want to work
-// (its mode, a value per thing). The things layer admits; nothing here checks a caller.
+// The Earworms plugin on the server: the songs (each thing's link to the engine, `song-server.ts`; its mode, a value per
+// thing), the owner's library (`library-server.ts`) and what both keep (`store.ts`). The things layer admits a song's
+// holders; nothing here checks a caller.
 
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { Mode, ScoreKind } from "./contract.ts";
-import { EarwormsEngine, serveEngine } from "./engine.ts";
+import { Mode, SongKind } from "./contract.ts";
+import { engineUrl, newSong } from "./engine-api.ts";
+import { serveLibrary } from "./library-server.ts";
 import { earwormsPlugin } from "./plugin.ts";
+import { refusal, SongLink, serveSongs } from "./song-server.ts";
+import { EarwormsStore, serveStore } from "./store.ts";
 
-const ModeOf = earwormsPlugin.thingValue(ScoreKind, "mode", { version: 1, schema: Mode, empty: "workshop" });
+const ModeOf = earwormsPlugin.thingValue(SongKind, "song-mode", { version: 1, schema: Mode, empty: "workshop" });
 
 export default defineFacet((host) => {
-	serveEngine(host);
-	thingServer(host, ScoreKind, {
+	serveStore(host);
+	serveSongs(host);
+	serveLibrary(host);
+	thingServer(host, SongKind, {
 		values: [ModeOf],
 		implement: ({ thing, self }) => {
-			const engine = self.get(EarwormsEngine, {});
+			const link = self.get(SongLink, { thing });
 			const mode = ModeOf.at(self, thing);
 			return {
-				song: () => engine.song,
-				history: () => engine.history,
+				song: () => link.song,
+				history: () => link.history,
 				mode: () => mode.value,
-				look: (args, ctx) => engine.look(args, ctx),
-				take: (args, ctx) => engine.take(args, ctx),
-				edit: (args, ctx) => engine.edit(args, ctx),
-				undo: (args, ctx) => engine.undo(args, ctx),
-				redo: (args, ctx) => engine.redo(args, ctx),
+				look: (args, ctx) => link.look(args, ctx),
+				take: (args, ctx) => link.take(args, ctx),
+				edit: (args, ctx) => link.edit(args, ctx),
+				redraft: (args, ctx) => link.redraft(args, ctx),
+				undo: (args, ctx) => link.undo(args, ctx),
+				redo: (args, ctx) => link.redo(args, ctx),
+				version: (args, ctx) => link.version(args, ctx),
+				keep: (args, ctx) => link.keep(args, ctx),
 				setMode: async ({ mode: next }, ctx) => {
 					await mode.update(() => next, ctx);
 					return null;
 				},
 			};
+		},
+		/** Which of the engine's songs it shows: the one named, else a new one. */
+		making: async ({ thing, input }, ctx) => {
+			const song = input.song ?? (await newSong(engineUrl(), {}).catch(refusal));
+			await (await ctx.get(EarwormsStore, {})).bind({ thing, song }, ctx);
+			return undefined;
+		},
+		/** The song itself stays in the library. */
+		deleted: async (thing, ctx) => {
+			await (await ctx.get(EarwormsStore, {})).unbind({ thing }, ctx);
 		},
 	});
 });

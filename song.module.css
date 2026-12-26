@@ -73,8 +73,23 @@
 	stroke: currentColor;
 }
 
-.staff [data-class="section"] > ellipse {
+.staff [class~="placeholder"] {
 	visibility: hidden;
+}
+
+.staff[data-long] {
+	min-inline-size: 34rem;
+	max-inline-size: 72rem;
+}
+
+.staff[data-long] [data-bar] {
+	pointer-events: bounding-box;
+	cursor: pointer;
+}
+
+.staff [data-picked] {
+	color: var(--semantic-color-text-message-sender-1);
+	fill: currentColor;
 }
 
 .staff [data-lit] {
@@ -87,4 +102,10 @@
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-x-small);
 	align-self: flex-start;
+}
+
+.tempo {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
 }

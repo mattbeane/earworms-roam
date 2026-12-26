@@ -15,18 +15,20 @@ const DIR = process.env.EARWORMS_DIR ?? fileURLToPath(new URL("../../earworms", 
 export const SONG: Score = {
 	title: "Test Jingle",
 	bpm: 120,
+	bars: 1,
+	sections: [],
 	parts: [
 		{
 			clef: "treble",
 			name: "Lead",
-			audio: null,
+			clips: [],
 			notes: [
 				{ pitch: 64, start: 0, length: 4, word: "Eat" },
 				{ pitch: 67, start: 4, length: 4, word: "your" },
 				{ pitch: 72, start: 8, length: 8, word: "peas" },
 			],
 		},
-		{ clef: "bass", name: "Bass", audio: null, notes: [{ pitch: 48, start: 0, length: 8, word: "" }] },
+		{ clef: "bass", name: "Bass", clips: [], notes: [{ pitch: 48, start: 0, length: 8, word: "" }] },
 	],
 };
 
@@ -34,13 +36,38 @@ export const SONG: Score = {
 export const TAKE = `${"a".repeat(32)}.wav`;
 
 /** The song with its lead sung (`TAKE`). */
-export const SUNG: Score = { ...SONG, parts: SONG.parts.map((part, i) => (i === 0 ? { ...part, audio: TAKE } : part)) };
+export const SUNG: Score = {
+	...SONG,
+	parts: SONG.parts.map((part, i) =>
+		i === 0 ? { ...part, clips: [{ audio: TAKE, at: 0, start: 0, bars: 1 }] } : part,
+	),
+};
+
+/** Quarter notes up a scale at 96 beats a minute, a second of room first: a voice memo of three bars. */
+export function melodyWav(rate = 24_000): Buffer {
+	const beat = 60 / 96;
+	const pitches = [57, 59, 61, 62, 64, 66, 68, 69];
+	const samples = new Float32Array(Math.round(rate * (1.5 + 12 * beat)));
+	for (let i = 0; i < 12; i++) {
+		const at = Math.round((1 + i * beat) * rate);
+		const frequency = 440 * 2 ** ((pitches[i % 8]! - 69) / 12);
+		for (let j = 0; j < (beat - 0.08) * rate; j++)
+			samples[at + j] = 0.4 * Math.sin((2 * Math.PI * frequency * j) / rate);
+	}
+	return wavOf(samples, rate);
+}
 
 function toneWav(rate = 24_000, seconds = 2): Buffer {
-	const samples = rate * seconds;
-	const wav = Buffer.alloc(44 + samples * 2);
+	return wavOf(
+		Float32Array.from({ length: rate * seconds }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 220 * i) / rate)),
+		rate,
+	);
+}
+
+function wavOf(samples: Float32Array, rate: number): Buffer {
+	const wav = Buffer.alloc(44 + samples.length * 2);
 	wav.write("RIFF", 0);
-	wav.writeUInt32LE(36 + samples * 2, 4);
+	wav.writeUInt32LE(36 + samples.length * 2, 4);
 	wav.write("WAVEfmt ", 8);
 	wav.writeUInt32LE(16, 16);
 	wav.writeUInt16LE(1, 20);
@@ -50,17 +77,20 @@ function toneWav(rate = 24_000, seconds = 2): Buffer {
 	wav.writeUInt16LE(2, 32);
 	wav.writeUInt16LE(16, 34);
 	wav.write("data", 36);
-	wav.writeUInt32LE(samples * 2, 40);
-	for (let i = 0; i < samples; i++)
-		wav.writeInt16LE(Math.round(9000 * Math.sin((2 * Math.PI * 220 * i) / rate)), 44 + i * 2);
+	wav.writeUInt32LE(samples.length * 2, 40);
+	samples.forEach((value, i) => {
+		wav.writeInt16LE(Math.round(value * 32_767), 44 + i * 2);
+	});
 	return wav;
 }
 
 export type Engine = {
 	readonly url: string;
-	readonly score: () => Promise<{ revision: string; score: Score }>;
+	/** The folder recordings are dragged into. */
+	readonly inbox: string;
+	readonly score: (song?: string) => Promise<{ revision: string; score: Score }>;
 	/** An edit made in Earworms' own page. */
-	readonly put: (score: Score) => Promise<void>;
+	readonly put: (score: Score, song?: string) => Promise<void>;
 	/** Ends the process, keeping its data: the engine isn't running. */
 	readonly stop: () => Promise<void>;
 	readonly start: () => Promise<void>;
@@ -71,14 +101,23 @@ export async function realEngine(score: Score = SONG): Promise<Engine> {
 	const data = await mkdtemp(join(tmpdir(), "earworms-test-"));
 	await writeFile(join(data, "score.json"), JSON.stringify(score));
 	await writeFile(join(data, TAKE), toneWav());
+	const inbox = join(data, "inbox");
 	const port = await freePort();
 	const url = `http://127.0.0.1:${port}`;
 	let child: ChildProcess | undefined;
-	const read = async () => (await (await fetch(`${url}/api/score`)).json()) as { revision: string; score: Score };
+	const read = async (song = "main") =>
+		(await (await fetch(`${url}/api/score?song=${song}`)).json()) as { revision: string; score: Score };
 	const start = async () => {
 		child = spawn(join(DIR, ".venv/bin/python"), ["server.py"], {
 			cwd: DIR,
-			env: { ...process.env, EARWORMS_DATA: data, EARWORMS_PORT: String(port), PYTHONDONTWRITEBYTECODE: "1" },
+			env: {
+				...process.env,
+				EARWORMS_DATA: data,
+				EARWORMS_PORT: String(port),
+				EARWORMS_INBOX: inbox,
+				EARWORMS_VOICE_MEMOS: join(data, "none"),
+				PYTHONDONTWRITEBYTECODE: "1",
+			},
 			stdio: "ignore",
 		});
 		while (
@@ -102,10 +141,11 @@ export async function realEngine(score: Score = SONG): Promise<Engine> {
 	await start();
 	return {
 		url,
+		inbox,
 		score: read,
-		put: async (next) => {
-			const { revision } = await read();
-			const answer = await fetch(`${url}/api/score`, {
+		put: async (next, song = "main") => {
+			const { revision } = await read(song);
+			const answer = await fetch(`${url}/api/score?song=${song}`, {
 				method: "PUT",
 				headers: { "X-Earworms": "local", "Content-Type": "application/json" },
 				body: JSON.stringify({ revision, score: next }),

@@ -1,7 +1,7 @@
 {
 	"name": "beane-earworms",
-	"version": "0.1.0",
-	"description": "See, play and edit the score of a local Earworms engine with your session's agent: staff notation, playback and conversational edits with shared undo.",
+	"version": "0.2.0",
+	"description": "Your songs in Pi: dump voice memos and lines, see and play them as notation, and develop them with your session's agent, on a local Earworms engine.",
 	"keywords": [
 		"pi-roam-plugin"
 	],
@@ -26,7 +26,7 @@
 	"scripts": {
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
-		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --import ./test/page-engine.ts --test-force-exit \"test/*.test.tsx\""
+		"test": "test/run.sh",
+		"test:page": "test/run.sh page"
 	}
 }

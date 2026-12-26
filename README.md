@@ -1,35 +1,43 @@
 # Earworms
 
-Your song beside the conversation: see the score, play it, and tell Pi what to change, with an undo you share. It works on
-the score of an [Earworms](https://github.com/mattbeane/earworms) engine running on the same machine, and the engine stays
-the owner of the notes, the takes and the engraving.
+A place to dump whatever is stuck in your head, and a partner to make songs of it. Hum into the page, drop in voice memos or
+type a line. Each scrap becomes a song with notation, and opens in a session of its own with Pi beside it. It works on the
+library of an Earworms engine running on the same Mac. The engine keeps the notes, the recordings and the engraving.
 
 ## Use it
 
 1. Open `Earworms.command`, so the engine answers at `http://127.0.0.1:4177`.
-2. In a session, choose **+ New → Earworms score**, or ask Pi to open one.
-3. Say what you hear: "take the last note down to E", "put a fifth under the first two", "undo that".
+2. Open **Earworms** from Home.
+3. **Sing it**, drop recordings on the page, or type a line.
+4. **Work on it** opens the song beside a conversation. **Extrapolate** does too, and asks Pi to take it three ways.
 
-**Keys** plays the notation, edits included. **Voices** plays your original takes, which keep the pitch and timing you sang.
-The voice buttons mute. While the loop runs, an edit is heard from the same place in the bar. In **Workshop** Pi hands
-the music back to you; in **Speedrun** it runs with the idea.
+**Voice memos.** macOS keeps Voice Memos' folder private. Select memos in Voice Memos and drag them onto the page, or into
+`~/Music/Earworms Inbox`, where **Bring them in** takes them all. They also show up by themselves if you give Full Disk
+Access to the app that runs the engine. The files are only read.
 
-Edits made in Earworms' own page show up within a second and join the same undo history (100 steps, kept across
-restarts). Every score thing shows the one engine's score. If you point the engine at another data folder, the first
-undo step leads back to the previous folder's song: don't take it.
+**A draft is a guess.** Rhythm is only as right as the tempo, and a melody sung alone often reads at half or double. Tap
+along to the recording and press **Draft it again**, or tell Pi the tempo.
 
-Set `EARWORMS_URL` in Pi's environment for an engine at another address.
+**In a song.** Click a bar to hear that one, then another to hear up to it. **Keys** plays the notation, edits included.
+**Voices** plays your recordings as you sang them. While it loops, an edit is heard from the same place. In **Workshop** Pi
+hands the music back to you; in **Speedrun** it runs with the idea.
 
-## What the engine can't do yet
+**Versions.** Pi tries alternatives as versions, each in a tab of its own. **Keep this version** makes the first song go
+that way, as one step you can undo.
 
-It holds one bar of 4/4 on a sixteenth grid, one note at a time per voice, 12 voices. It has no triplets, key signatures,
-flats, chord symbols, dynamics or instruments, and one song per data folder. Recording is in Earworms' own page, on
-the Mac.
+Edits made in Earworms' own page show up within a second and join the same undo history (100 steps a song, kept across
+restarts). Songs' sessions live in a project called Songbook. Set `EARWORMS_URL` in Pi's environment for an engine at
+another address.
+
+## What it can't do yet
+
+The engine has no triplets or swing, meters other than 4/4, key signatures, flats, chord symbols, dynamics or
+instruments. Singing a part over a song happens in Earworms' own page, on the Mac.
 
 ## Develop
 
 Run these with the Node that Pi ships (26.15 or later). The tests start the real engine from `../earworms` (or
-`EARWORMS_DIR`) on a free port and an empty data folder; they never touch your score.
+`EARWORMS_DIR`) on a free port and an empty data folder; they never touch your songs.
 
 ```sh
 export PATH="$(ls -d "$HOME/Library/Application Support/Pi/runtime/"*/node/bin | head -1):$PATH"
@@ -40,5 +48,6 @@ npm test
 npm run test:page
 ```
 
-`contract.ts` is the kind; `engine.ts` the link to the engine and the undo history; `music.ts` the edits; `worker.ts` and
-`partner.ts` the agent's tools and stance; `score-view.tsx` and `player.ts` the page.
+`contract.ts` is the song kind and the library. On the server: `engine-api.ts` speaks to the engine, `song-server.ts` follows
+and edits a song, `library-server.ts` the list and the sessions, `store.ts` the histories. `music.ts` is the edits,
+`worker.ts` and `partner.ts` the agent's tools and stance. On the page: `library-view.tsx`, `song-view.tsx` and `player.ts`.

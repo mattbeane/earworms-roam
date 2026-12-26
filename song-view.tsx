@@ -1,4 +1,4 @@
-// The score in a pane: Earworms' engraving, playback, the shared undo and the mode the agent works in. Everything shown is
+// A song in a pane: Earworms' engraving, playback (whole, or the bars picked), the shared undo and the mode the agent works in. Everything shown is
 // followed state, so the agent's edit appears (and sounds, while looping) as it lands.
 
 import { Button, IconButton, SegmentedControl, Text } from "@earendil-works/elanor-react";
@@ -12,20 +12,21 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { BAR, type Mode, type ScoreKind, type Song } from "./contract.ts";
+import { BAR, type Mode, type Song, type SongKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { Player, type Sound } from "./player.ts";
-import styles from "./score.module.css";
+import { type Bars, Player, type Sound } from "./player.ts";
+import styles from "./song.module.css";
+import { useTaps } from "./taps.ts";
 
-export const SCORE_READ = ["song", "history", "mode"] as const;
+export const SONG_READ = ["song", "history", "mode"] as const;
 
-type Held = ThingViewProps<typeof ScoreKind, typeof SCORE_READ>["held"];
+type Held = ThingViewProps<typeof SongKind, typeof SONG_READ>["held"];
 type Ready = Extract<Song, { kind: "ready" }>;
 
 const SOUNDS: readonly Sound[] = ["keys", "takes", "both"];
 const MODES: readonly Mode[] = ["workshop", "speedrun"];
 
-export function ScoreScreen({ held }: ThingViewProps<typeof ScoreKind, typeof SCORE_READ>) {
+export function SongScreen({ held }: ThingViewProps<typeof SongKind, typeof SONG_READ>) {
 	const { song } = held.data;
 	const { t } = useMessages(messages);
 	return (
@@ -33,7 +34,7 @@ export function ScoreScreen({ held }: ThingViewProps<typeof ScoreKind, typeof SC
 			{song.kind === "ready" ? (
 				<Sheet held={held} song={song} />
 			) : (
-				<Text className={styles.notice}>{song.kind === "offline" ? t("offline", song.url) : t("connecting")}</Text>
+				<Text className={styles.notice}>{song.kind === "offline" ? t("offline", song.url) : t(song.kind)}</Text>
 			)}
 		</section>
 	);
@@ -51,7 +52,11 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 	const [problem, setProblem] = useState<string | undefined>();
 	const player = useRef<Player | undefined>(undefined);
 	const staff = useRef<HTMLDivElement>(null);
-	const { score, svg, revision } = song;
+	const { score, svg, revision, about } = song;
+	const [picked, setPicked] = useState<Bars | null>(null);
+	// Bars taken out of the song take the pick with them.
+	const bars = picked !== null && picked.to < score.bars ? picked : null;
+	const [kept, setKept] = useState(false);
 
 	const fetchTake = useEffectEvent(async (audio: string) => {
 		if (read === undefined) throw new Error(t("connecting"));
@@ -74,7 +79,7 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 	const start = (resume: boolean) => {
 		setProblem(undefined);
 		setPlaying(true);
-		player.current?.play(score, { sound, muted, loop }, resume).catch((error: unknown) => {
+		player.current?.play(score, { sound, muted, loop, bars }, resume).catch((error: unknown) => {
 			player.current?.stop();
 			setPlaying(false);
 			setProblem(error instanceof Error ? error.message : String(error));
@@ -89,12 +94,29 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 		if (playing) start(true);
 	});
 	// biome-ignore lint/correctness/useExhaustiveDependencies: what a change of each has to be heard
-	useEffect(() => carryOn(), [revision, sound, muted, loop]);
+	useEffect(() => carryOn(), [revision, sound, muted, loop, bars?.from, bars?.to]);
 
 	useLitNotes(staff, playing, svg, () => player.current?.position());
+	usePickedBars(staff, bars, svg);
+	/** A bar pressed: that one; then another, all up to it; one already picked, none. */
+	const pick = (bar: number) => {
+		if (score.bars === 1 || bar < 0 || bar >= score.bars) return;
+		if (bars === null) setPicked({ from: bar, to: bar });
+		else if (bar >= bars.from && bar <= bars.to) setPicked(null);
+		else setPicked({ from: Math.min(bars.from, bar), to: Math.max(bars.to, bar) });
+	};
+	/** Left and Right pick the bar before or after. */
+	const onKey = ({ key }: React.KeyboardEvent) => {
+		if (key === "Escape") setPicked(null);
+		if (key !== "ArrowLeft" && key !== "ArrowRight") return;
+		const bar = (bars?.from ?? -1) + (key === "ArrowRight" ? 1 : -1);
+		if (bar >= 0 && bar < score.bars) setPicked({ from: bar, to: bar });
+	};
 	// The engraving comes from the engine on this machine, which escapes the words it sets.
 	const engraving = useMemo(() => ({ __html: svg }), [svg]);
 	const width = Number(/viewBox="0 0 (\d+)/.exec(svg)?.[1] ?? 0);
+	// One bar is drawn at its size. A longer song is a page of lines, as wide as there is room.
+	const long = score.bars > 1;
 	const undoLabel = history.undo === null ? t("undo") : t("undoWhat", history.undo);
 	const redoLabel = history.redo === null ? t("redo") : t("redoWhat", history.redo);
 
@@ -102,7 +124,7 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 		<>
 			<header className={styles.head}>
 				<h1 className={styles.title}>{score.title}</h1>
-				<Text className={styles.meter}>{t("meter", score.bpm)}</Text>
+				<Text className={styles.meter}>{t("meter", score.bpm, score.bars)}</Text>
 			</header>
 			<div className={styles.bar}>
 				<Button data-earworms-play={playing} onClick={() => (playing ? stop() : start(false))}>
@@ -169,18 +191,86 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 							dangerouslySetInnerHTML={engraving}
 							data-earworms-staff={revision}
 							ref={staff}
-							style={{ inlineSize: `${Math.round(width * 0.55)}px` }}
+							data-long={long || undefined}
+							aria-label={t("pickBars")}
+							onClick={(event) => {
+								const bar = (event.target as Element).closest<SVGElement>("[data-bar]")?.dataset.bar;
+								if (bar !== undefined) pick(Number(bar));
+							}}
+							onKeyDown={onKey}
+							role="application"
+							tabIndex={long ? 0 : -1}
+							style={long ? undefined : { inlineSize: `${Math.round(width * 0.55)}px` }}
 						/>
 					</div>
 				</>
 			)}
+			{long ? (
+				<div className={styles.bar}>
+					<Text className={styles.meter}>
+						{bars === null ? t("pickBars") : t("someBars", bars.from + 1, bars.to + 1)}
+					</Text>
+					{bars === null ? null : (
+						<Button density="compact" hierarchy="tertiary" onClick={() => setPicked(null)}>
+							{t("wholeSong")}
+						</Button>
+					)}
+				</div>
+			) : null}
+			{write !== undefined && about.recording ? <Tempo song={song} write={write} /> : null}
+			{write !== undefined && about.version_of !== null ? (
+				<div className={styles.bar}>
+					<Button
+						hierarchy="secondary"
+						onClick={async () => {
+							const done = await action.run((ctx) => write.keep({}, ctx));
+							if (done.kind === "done") setKept(true);
+						}}
+						pending={action.pending}
+					>
+						{t("keepVersion")}
+					</Button>
+					{kept ? <Text className={styles.meter}>{t("kept")}</Text> : null}
+				</div>
+			) : null}
 			{sound === "takes" ? <Text className={styles.meter}>{t("oldTakes")}</Text> : null}
 			{onThisMac() ? (
-				<a className={styles.engine} href={song.url} rel="noreferrer" target="_blank">
+				<a className={styles.engine} href={`${song.url}/?song=${song.song}`} rel="noreferrer" target="_blank">
 					{t("openEngine")} <OpenInNewIcon />
 				</a>
 			) : null}
 		</>
+	);
+}
+
+/** Tap along to the recording, and its notes are drafted again at that tempo: a rhythm guessed wrong is a tempo guessed wrong. */
+function Tempo({ song, write }: { readonly song: Ready; readonly write: NonNullable<Held["can"]["write"]> }) {
+	const { t } = useMessages(messages);
+	const action = useAction(write);
+	const taps = useTaps();
+	const { bpm } = taps;
+	return (
+		<div className={styles.tempo}>
+			<Text className={styles.meter}>{action.pending ? t("drafting") : t("draftHint")}</Text>
+			<div className={styles.bar}>
+				<Button density="compact" disabled={action.pending} hierarchy="secondary" onClick={taps.tap}>
+					{taps.count === 0 ? t("tap") : t("tapping", bpm ?? 0)}
+				</Button>
+				{bpm === undefined || taps.count < 4 ? null : (
+					<Button
+						density="compact"
+						onClick={async () => {
+							const done = await action.run((ctx) => write.redraft({ revision: song.revision, bpm }, ctx));
+							if (done.kind === "done") taps.clear();
+						}}
+						pending={action.pending}
+					>
+						{t("useTempo", bpm)}
+					</Button>
+				)}
+			</div>
+			<ErrorLine text={action.error} />
+		</div>
 	);
 }
 
@@ -221,6 +311,19 @@ function toggled(set: ReadonlySet<number>, item: number): ReadonlySet<number> {
 	return next;
 }
 
+/** Marks the picked bars (`data-picked`) on the engraving. */
+function usePickedBars(staff: React.RefObject<HTMLDivElement | null>, bars: Bars | null, svg: string): void {
+	const from = bars?.from ?? -1;
+	const to = bars?.to ?? -1;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new engraving has new bars to mark
+	useEffect(() => {
+		for (const each of staff.current?.querySelectorAll<SVGElement>("[data-bar]") ?? []) {
+			const bar = Number(each.dataset.bar);
+			each.toggleAttribute("data-picked", bar >= from && bar <= to);
+		}
+	}, [from, to, svg]);
+}
+
 /** Marks the notes sounding now (`data-lit`) on the engraving, which React sets whole and never reads back. */
 function useLitNotes(
 	staff: React.RefObject<HTMLDivElement | null>,
@@ -232,24 +335,30 @@ function useLitNotes(
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new engraving has new notes to mark
 	useEffect(() => {
 		if (!playing || staff.current === null) return;
-		const notes = [...staff.current.querySelectorAll<SVGElement>(".note[data-start]")];
+		const notes = [...staff.current.querySelectorAll<SVGElement>(".note[data-start]")].map((note) => {
+			const start = Number(note.dataset.start);
+			return { note, start, end: start + Number(note.dataset.length) };
+		});
 		let frame = 0;
 		let shown = -1;
 		const draw = () => {
 			frame = requestAnimationFrame(draw);
 			const place = now();
-			const tick = place === undefined ? -1 : Math.floor(place * BAR);
+			const tick = place === undefined ? -1 : Math.floor(place);
 			if (tick === shown) return;
-			shown = tick;
-			for (const note of notes) {
-				const start = Number(note.dataset.start);
-				note.toggleAttribute("data-lit", tick >= start && tick < start + Number(note.dataset.length));
+			// The line it is on stays in sight.
+			if (tick >= 0 && Math.floor(tick / BAR) !== Math.floor(shown / BAR)) {
+				staff.current
+					?.querySelector(`[data-bar="${Math.floor(tick / BAR)}"]`)
+					?.scrollIntoView({ block: "nearest", inline: "nearest" });
 			}
+			shown = tick;
+			for (const { note, start, end } of notes) note.toggleAttribute("data-lit", tick >= start && tick < end);
 		};
 		draw();
 		return () => {
 			cancelAnimationFrame(frame);
-			for (const note of notes) note.removeAttribute("data-lit");
+			for (const { note } of notes) note.removeAttribute("data-lit");
 		};
 	}, [playing, svg]);
 }
