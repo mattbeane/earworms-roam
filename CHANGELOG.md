@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.1]
+
+- A window opened before Pi was told it may show Earworms' page says so and reloads, where it was blank.
+
 ## [0.5.0]
 
 - On its own Mac, the app and a song's pane are Earworms' own page, the same as in Chrome. The plugin's views stand in on phones

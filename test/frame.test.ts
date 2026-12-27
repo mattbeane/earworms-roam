@@ -57,6 +57,7 @@ it("is Earworms' own page, in the app and beside a conversation", async (t) => {
 	await browser.wait(`document.querySelector('[data-earworms-frame="app"]') !== null`);
 	await inside(`document.querySelectorAll("#staff .note").length > 3`);
 	const box = await browser.box("[data-earworms-frame]");
+	assert.equal(await browser.evaluate(`document.querySelector("[data-earworms-stuck]") === null`), true);
 	const screen = await browser.evaluate<number>("innerHeight");
 	assert.ok(box.height > screen * 0.8, `the page has the room: ${box.height} of ${screen}`);
 	// A real press on a real note, through Pi's page, then the keys.
@@ -100,4 +101,31 @@ it("is Earworms' own page, in the app and beside a conversation", async (t) => {
 	await press("#undo");
 	await eventually(async () => (await pitch()) === 65, "Undo in the page takes back an edit made elsewhere");
 	assert.deepEqual([browser.errors, server.errors], [[], []]);
+});
+
+it("says so, and offers a reload that mends it, in a window opened before Pi was told it may show the page", async (t) => {
+	const engine = await realEngine(SUNG);
+	process.env.EARWORMS_URL = engine.url;
+	const page = await openPage({ plugins: [ROOT], as: owner, viewport: DESKTOP, ownServer: "its engine" }, context);
+	t.after(async () => {
+		await page.close(context);
+		await engine.close();
+	});
+	const { browser } = page;
+	await page.open("/?app=beane.earworms.library");
+	await browser.wait(`document.querySelector("[data-earworms-frame]") !== null`);
+	// Such a window keeps the policy it was opened with, which named no engine: here from now on, and the frame loads under it.
+	await browser.evaluate(
+		`(() => { const old = document.createElement("meta"); old.httpEquiv = "Content-Security-Policy"; old.content = "frame-src 'self' blob:"; document.head.append(old); const frame = document.querySelector("[data-earworms-frame]"); frame.src = frame.src; return true; })()`,
+	);
+	await browser.wait(`document.querySelector('[data-earworms-stuck="old"]') !== null`);
+	await browser.screenshot(join(SHOTS, "frame-stuck.png"));
+	await browser.evaluate(
+		`(setTimeout(() => document.querySelector("[data-earworms-stuck] button").click(), 50), true)`,
+	);
+	await browser.wait(
+		`document.querySelector("[data-earworms-frame]") !== null && document.querySelector("[data-earworms-stuck]") === null`,
+	);
+	await new Promise((resolve) => setTimeout(resolve, 7_000));
+	assert.equal(await browser.evaluate(`document.querySelector("[data-earworms-stuck]") === null`), true, "it came");
 });
