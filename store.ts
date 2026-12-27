@@ -20,7 +20,7 @@ import {
 	type Tx,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { Clef, Note, Opened, Score, Section, SongId } from "./contract.ts";
+import { Clef, Opened, Score, Section, SongId, unpacked } from "./contract.ts";
 import { earwormsPlugin } from "./plugin.ts";
 
 /** How many steps back a song keeps. */
@@ -34,7 +34,8 @@ export type Step = Static<typeof Step>;
 const Ends = obj({ undo: nullable(Step), redo: nullable(Step) });
 export type Ends = Static<typeof Ends>;
 
-const Known = { song: str(), revision: str(), score: Score };
+/** A song as it is known; its score `packed`. */
+const Known = { song: str(), revision: str(), score: str() };
 const Labelled = obj({ ...Known, label: str() });
 
 export const EarwormsStore = earwormsPlugin.local("store", {
@@ -65,6 +66,8 @@ const Bound = earwormsPlugin.table("bound", {
 	key: ["thing"],
 });
 
+const NoteV1 = obj({ pitch: int(), start: int(), length: int(), word: str() });
+
 /** A score as version 1 of the tables kept it: a recording lay on its bars, with no `offset`. */
 const ScoreV1 = obj({
 	title: str(),
@@ -76,21 +79,40 @@ const ScoreV1 = obj({
 			clef: Clef,
 			name: str(),
 			clips: arr(obj({ audio: str(), at: int(), start: int(), bars: int() })),
-			notes: arr(Note),
+			notes: arr(NoteV1),
 		}),
 	),
 });
 
-/** Version 2 of a kept score: every recording has an `offset`. Old ones read as they were, on their bars. */
+/** A score as version 2 kept it: whole sixteenths, and nothing beyond notes and recordings. */
+const ScoreV2 = obj({
+	title: str(),
+	bpm: num(),
+	bars: int(),
+	sections: arr(Section),
+	parts: arr(
+		obj({
+			clef: Clef,
+			name: str(),
+			clips: arr(obj({ audio: str(), at: int(), start: int(), bars: int(), offset: int() })),
+			notes: arr(NoteV1),
+		}),
+	),
+});
+
+/** Version 1's scores with an `offset` for every recording: they read as they were, on their bars. */
+const offset = (old: unknown): Static<typeof ScoreV2> => {
+	const score = old as Static<typeof ScoreV1>;
+	return {
+		...score,
+		parts: score.parts.map((part) => ({ ...part, clips: part.clips.map((clip) => ({ ...clip, offset: 0 })) })),
+	};
+};
+const KeptV2 = json(ScoreV2, { version: 2, migrate: offset });
+/** Version 3: everything a score holds since. Version 2's is one that says none of it. */
 const KeptScore = json(Score, {
-	version: 2,
-	migrate: (old) => {
-		const score = old as Static<typeof ScoreV1>;
-		return {
-			...score,
-			parts: score.parts.map((part) => ({ ...part, clips: part.clips.map((clip) => ({ ...clip, offset: 0 })) })),
-		};
-	},
+	version: 3,
+	migrate: (old, from) => (from === 1 ? offset(old) : (old as Static<typeof Score>)),
 });
 
 /** One row per song: the score as last known, and how many steps there are each way. */
@@ -100,7 +122,8 @@ export const HeadsV1 = earwormsPlugin.table("heads", {
 	key: ["song"],
 });
 
-const Heads = evolveTable(HeadsV1, (t) => t.json("score", KeptScore));
+export const HeadsV2 = evolveTable(HeadsV1, (t) => t.json("score", KeptV2));
+const Heads = evolveTable(HeadsV2, (t) => t.json("score", KeptScore));
 
 /** The steps: number `n` of a way, the highest the next to take. */
 export const StepsV1 = earwormsPlugin.table("steps", {
@@ -108,7 +131,8 @@ export const StepsV1 = earwormsPlugin.table("steps", {
 	columns: { song: str(), way: str(), n: int(), label: str(), score: json(ScoreV1, { version: 1 }) },
 	key: ["song", "way", "n"],
 });
-const Steps = evolveTable(StepsV1, (t) => t.json("score", KeptScore));
+export const StepsV2 = evolveTable(StepsV1, (t) => t.json("score", KeptV2));
+const Steps = evolveTable(StepsV2, (t) => t.json("score", KeptScore));
 
 const Places = earwormsPlugin.table("places", {
 	version: 1,
@@ -160,8 +184,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			tx.put(heads, next);
 			return ends(tx, next);
 		};
-		const move = ({ song, revision, score, label }: Static<typeof Labelled>, ctx: Parameters<typeof self.tx>[1]) =>
+		const move = (
+			{ song, revision, score: text, label }: Static<typeof Labelled>,
+			ctx: Parameters<typeof self.tx>[1],
+		) =>
 			self.tx(async (tx) => {
+				const score = unpacked(text);
 				const head = await tx.get(heads, { song });
 				if (head === undefined) {
 					const first = { song, revision, score, undo: 0, redo: 0 };
@@ -186,8 +214,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			boundTo: ({ thing }, ctx) => self.tx(async (tx) => (await tx.get(bound, { thing }))?.song ?? null, ctx),
 			seen: move,
 			did: move,
-			stepped: ({ song, revision, score, from }, ctx) =>
+			stepped: ({ song, revision, score: text, from }, ctx) =>
 				self.tx(async (tx) => {
+					const score = unpacked(text);
 					const head = (await tx.get(heads, { song }))!; // `seen` kept it before the step was offered
 					const taken = (await tx.get(steps, { song, way: from, n: head[from] }))!;
 					tx.delete(steps, { song, way: from, n: head[from] });

@@ -33,6 +33,7 @@ export default defineFacet((host) => {
 				look: (args, ctx) => link.look(args, ctx),
 				take: (args, ctx) => link.take(args, ctx),
 				edit: (args, ctx) => link.edit(args, ctx),
+				put: (args, ctx) => link.put(args, ctx),
 				redraft: (args, ctx) => link.redraft(args, ctx),
 				undo: (args, ctx) => link.undo(args, ctx),
 				redo: (args, ctx) => link.redo(args, ctx),

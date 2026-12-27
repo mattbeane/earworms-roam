@@ -154,7 +154,7 @@ function ready(url: string, song: string, answer: unknown): Ready {
 		song,
 		revision,
 		svg,
-		score: scoreOf(score),
+		score,
 		about: {
 			source: about.source,
 			recording: about.audio !== null,
@@ -162,20 +162,5 @@ function ready(url: string, song: string, answer: unknown): Ready {
 			note: about.note,
 			version_of: about.version_of,
 		},
-	};
-}
-
-function scoreOf({ title, bpm, bars, sections, parts }: Score): Score {
-	return {
-		title,
-		bpm,
-		bars,
-		sections: sections.map(({ name, bar }) => ({ name, bar })),
-		parts: parts.map(({ clef, name, clips, notes }) => ({
-			clef,
-			name,
-			clips: clips.map(({ audio, at, start, bars: length, offset }) => ({ audio, at, start, bars: length, offset })),
-			notes: notes.map(({ pitch, start, length, word }) => ({ pitch, start, length, word })),
-		})),
 	};
 }

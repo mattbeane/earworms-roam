@@ -5,7 +5,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { SongKind } from "../contract.ts";
+import { packed, SongKind } from "../contract.ts";
 import { earwormsPlugin } from "../plugin.ts";
 import earwormsServer from "../server.ts";
 import { type Engine, realEngine, SONG, SUNG } from "./real-engine.ts";
@@ -72,6 +72,30 @@ it("moves a sung voice by its first note, and the engine keeps where its recordi
 		assert.deepEqual([lead!.notes.map(({ start }) => start), lead!.clips[0]!.offset, moved.bars], [[2, 6, 10], 2, 2]);
 		await ref.undo!({}, ctx);
 		assert.deepEqual((await engine.score()).score, SUNG);
+	});
+});
+
+it("carries everything a score holds, through an edit by hand, Pi's and undo", async () => {
+	const rich = {
+		...SUNG,
+		composer: "M. Beane",
+		keys: [{ bar: 0, fifths: -3 }],
+		chords: [{ at: 0, text: "Cm7" }],
+		signs: [{ bar: 0, ...{ end: 2 } }],
+	};
+	rich.parts = structuredClone(rich.parts);
+	rich.parts[0]!.notes[0]!.marks = ["fermata"];
+	await holding(async (ref, ctx) => {
+		await ref.put!({ revision: await revisionOf(ref, ctx), label: "dress it", score: packed(rich) }, ctx);
+		const kept = (await engine.score()).score;
+		assert.deepEqual(kept.parts[0]!.notes[0]!.marks, ["fermata"]);
+		const ops = [{ op: "set_lyrics" as const, voice: 1, words: ["Eats"] }];
+		await ref.edit!({ revision: await revisionOf(ref, ctx), label: "sing", ops }, ctx);
+		const { score: after } = await engine.score();
+		assert.equal(after.parts[0]!.notes[0]!.word, "Eats");
+		assert.deepEqual({ ...after, parts: [] }, { ...kept, parts: [] });
+		await ref.undo!({}, ctx);
+		assert.deepEqual((await engine.score()).score, kept);
 	});
 });
 

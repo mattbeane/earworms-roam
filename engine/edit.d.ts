@@ -1,0 +1,66 @@
+// The types of `edit.js`, as this plugin uses it. The file itself is Earworms' own (`sync-engine.sh`).
+import type { Note, Part, Score } from "../contract.ts";
+
+export type Sel = {
+	readonly p: number;
+	readonly last?: number;
+	readonly from: number;
+	readonly to: number;
+	readonly bars?: boolean;
+};
+export type Made = { readonly score: Score; readonly sel: Sel | null };
+export type Clipping = { readonly length: number; readonly parts: readonly unknown[] };
+type Edit<A extends readonly unknown[]> = (score: Score, sel: Sel, ...args: A) => Made | null;
+type Whole<A extends readonly unknown[]> = (score: Score, sel: Sel | null, ...args: A) => Made;
+type NewNote = { pitch: number; start: number; length: number; word: string };
+
+export function q(x: number): number;
+export function starts(score: Score): number[];
+export function total(score: Score): number;
+export function barOf(score: Score, time: number): number;
+export function beatsIn(score: Score, bar: number): number[];
+export function order(score: Score): number[];
+export function placeName(score: Score, time: number): string;
+export function lengthName(length: number): string;
+export function dotted(length: number): number | null;
+export function name(pitch: number, fifths?: number, spell?: string): string;
+export function keyAt(score: Score, bar: number): { fifths: number; minor?: boolean };
+export function meterAt(score: Score, bar: number): { beats: number; unit: number };
+export function notesIn(score: Score, sel: Sel): Note[];
+export function pick(p: number, note: Note): Sel;
+export function pickAll(score: Score): Sel;
+export function pickBars(score: Score, p: number, last: number, from: number, to?: number): Sel;
+export function joined(a: Sel, b: Sel): Sel;
+export function barsOf(score: Score, sel: Sel): [number, number];
+export function pickedName(score: Score, sel: Sel): string;
+export function writtenLength(score: Score, sel: Sel, length: number): number;
+export function step(score: Score, sel: Sel, by: number): Sel;
+export function stretch(score: Score, sel: Sel, by: number): Sel;
+export function lettered(score: Score, sel: Sel, letter: string): number | null;
+export function copied(score: Score, sel: Sel): Clipping;
+export function shiftVoice(score: Score, part: number, start: number): Score | null;
+
+export const transposed: Edit<[number]>;
+export const lasting: Edit<[number, boolean?]>;
+export const movedTo: Edit<[number, boolean?]>;
+export const tupled: Edit<[number]>;
+export const written: Edit<[readonly NewNote[]]>;
+export const erased: Edit<[]>;
+export const pasted: Edit<[Clipping | null, number?]>;
+export const marked: Edit<[string]>;
+export const loud: Edit<[string]>;
+export const lined: Edit<[string]>;
+export const plain: Edit<[]>;
+export const worded: Edit<[string, number?]>;
+export const insertedBars: Whole<[number, number?]>;
+export const deletedBars: Whole<[[number, number]?]>;
+export const duplicatedBars: Whole<[[number, number]?, number?]>;
+export const setMeter: (score: Score, sel: Sel | null, bar: number, beats: number, unit: number) => Made | null;
+export const setPickup: (score: Score, sel: Sel | null, length: number) => Made | null;
+export const setKey: (score: Score, sel: Sel | null, bar: number, fifths: number, minor?: boolean) => Made | null;
+export const setTempo: Whole<[number, number, string?]>;
+export const setSign: Whole<[number, Record<string, unknown>]>;
+export const setChord: Whole<[number, string]>;
+export const setText: Whole<[number, string]>;
+export const transposedSong: (score: Score, sel: Sel | null, semitones: number) => Made | null;
+export type { Part };

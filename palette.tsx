@@ -6,17 +6,17 @@ import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef } from "react";
 import type { Score } from "./contract.ts";
 import type { Edits } from "./edits.ts";
+import * as E from "./engine/edit.js";
 import { messages } from "./messages.ts";
-import { lengthName, pitchName } from "./music.ts";
-import { dotted, erased, lasting, notesIn, type Picked, pickedName, step, transposed, worded } from "./selection.ts";
+import { pitchName } from "./music.ts";
 import styles from "./song.module.css";
 import { type Hand, KEYS } from "./staff.tsx";
 
 export function Palette(props: {
 	readonly score: Score;
 	readonly edits: Edits;
-	readonly picked: Picked | null;
-	readonly onPicked: (picked: Picked | null) => void;
+	readonly picked: E.Sel | null;
+	readonly onPicked: (picked: E.Sel | null) => void;
 	readonly hand: Hand;
 	readonly onHand: (hand: Hand) => void;
 	readonly zoom: number;
@@ -26,34 +26,36 @@ export function Palette(props: {
 }) {
 	const { score, edits, picked, onPicked, hand, onHand, zoom, onZoom } = props;
 	const { t } = useMessages(messages);
-	const notes = picked === null ? [] : notesIn(score, picked);
+	const notes = picked === null ? [] : E.notesIn(score, picked);
 	const single = notes.length === 1 ? notes[0] : undefined;
 	// The length to show as chosen: what is picked has, else what the hand writes next.
 	const length =
 		picked === null || hand.pencil
 			? hand.length
 			: notes.length === 0
-				? picked.to - picked.from
+				? E.writtenLength(score, picked, E.q(picked.to - picked.from))
 				: notes.every((note) => note.length === notes[0]!.length)
-					? notes[0]!.length
+					? E.writtenLength(score, picked, notes[0]!.length)
 					: 0;
-	const make = (command: Parameters<Edits["make"]>[0]) => edits.make(command, onPicked);
+	const make = (label: string, command: Parameters<Edits["make"]>[1]) => edits.make(label, command, onPicked);
 	const last = (size: number) => {
 		onHand({ ...hand, length: size });
-		if (picked !== null && !hand.pencil) make((now) => lasting(now, picked, size, hand.push));
+		if (picked !== null && !hand.pencil) make(t("resized"), (now) => E.lasting(now, picked, size, hand.push));
 	};
 	const tune = (by: number) => {
 		if (picked === null) return;
 		edits.make(
-			(now) => transposed(now, picked, by),
+			t("tuned"),
+			(now) => E.transposed(now, picked, by),
 			(next) => {
-				const [note] = notesIn(edits.latest(), next);
+				onPicked(next);
+				const [note] = E.notesIn(edits.latest(), next);
 				if (note !== undefined) props.onPing(note.pitch);
 			},
 		);
 	};
 	const undotted = [3, 6, 12, 24].includes(length) ? length / 1.5 : length;
-	const dot = dotted(length);
+	const dot = E.dotted(length);
 	return (
 		<div
 			aria-label={t("palette")}
@@ -68,13 +70,13 @@ export function Palette(props: {
 			<div className={styles.bar}>
 				{Object.entries(KEYS).map(([key, size]) => (
 					<Button
-						aria-label={lengthName(size)}
+						aria-label={E.lengthName(size)}
 						aria-pressed={undotted === size}
 						density="compact"
 						hierarchy={undotted === size ? "secondary" : "tertiary"}
 						key={key}
 						onClick={() => last(size)}
-						title={t("lengthKey", lengthName(size), key)}
+						title={t("lengthKey", E.lengthName(size), key)}
 					>
 						<NoteSign length={size} />
 					</Button>
@@ -127,7 +129,7 @@ export function Palette(props: {
 				</Button>
 			</div>
 			<Text className={styles.picked} data-earworms-picked="">
-				{picked === null ? t(hand.pencil ? "penReady" : "pickNote") : pickedName(score, picked)}
+				{picked === null ? t(hand.pencil ? "penReady" : "pickNote") : E.pickedName(score, picked)}
 			</Text>
 			{/* Always the same height, whatever is picked: the staff below stays under the pointer. */}
 			<div className={styles.bar}>
@@ -153,7 +155,7 @@ export function Palette(props: {
 					density="compact"
 					disabled={notes.length === 0}
 					hierarchy="tertiary"
-					onClick={() => picked !== null && make((now) => erased(now, picked))}
+					onClick={() => picked !== null && make(t("erased"), (now) => E.erased(now, picked))}
 					title={t("eraseKey")}
 				>
 					{t("erase")}
@@ -161,12 +163,12 @@ export function Palette(props: {
 				<Word
 					disabled={single === undefined}
 					field={props.word}
-					key={single === undefined ? "none" : `${picked!.part}:${single.start}`}
+					key={single === undefined ? "none" : `${picked!.p}:${single.start}`}
 					label={single === undefined ? t("wordHint") : t("word", pitchName(single.pitch))}
 					onDone={(word, on) => {
 						if (picked === null) return;
-						make((now) => worded(now, picked, word));
-						if (on) onPicked(step(edits.latest(), picked, 1));
+						make(word === "" ? t("unsung") : t("sang", word), (now) => E.worded(now, picked, word));
+						if (on) onPicked(E.step(edits.latest(), picked, 1));
 					}}
 					placeholder={t("wordHint")}
 					word={single?.word ?? ""}

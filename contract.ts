@@ -7,6 +7,7 @@
 import {
 	arr,
 	bool,
+	checkValue,
 	described,
 	editor,
 	type IdOf,
@@ -30,7 +31,7 @@ import {
 import { messages } from "./messages.ts";
 import { earwormsPlugin } from "./plugin.ts";
 
-/** What the engine holds (`notation.py`): 4/4 in sixteenths, one note at a time per voice. */
+/** What the engine holds (`notation.py`): sixteenths, and fractions of them, one note or chord at a time per voice. */
 export const BAR = 16;
 export const BARS_MAX = 128;
 export const VOICES_MAX = 12;
@@ -42,23 +43,69 @@ export const EngineSong = str({ pattern: "^(main|[0-9a-f]{12})$" });
 
 export const Clef = oneOf("auto", "treble", "alto", "tenor", "bass");
 
-/** A note as the engine stores it, in sixteenths from the start of the song. */
-export const Note = obj({ pitch: int(), start: int(), length: int(), word: str() });
+/**
+ * A note as the engine stores it, in sixteenths from the start of the song: fractions in tuplets and below a 16th. Open, as a
+ * part and a score are: what they hold beyond this (chords, marks, repeats and whatever a newer engine adds) goes back to
+ * the engine as it came.
+ */
+export const Note = obj(
+	{
+		pitch: int(),
+		start: num(),
+		length: num(),
+		word: str(),
+		chord: opt(arr(int())),
+		grace: opt(arr(int())),
+		marks: opt(arr(str())),
+		dynamic: opt(str()),
+		spell: opt(str()),
+	},
+	{ open: true },
+);
 export type Note = Static<typeof Note>;
 
-/** Whole bars of a recording: `bars` of them from bar `start` of the take, heard at bar `at` of the song (from 0). The
- * take itself lies `offset` sixteenths later than its own bars say: one whose singer comes in on the and of 1. */
-export const Clip = obj({ audio: str(), at: int(), start: int(), bars: int(), offset: int() });
+/** A stretch of a recording: `bars` of it from `start` in the take, heard from `at` in the song, all in whole notes. The
+ * take itself lies `offset` sixteenths later than that says: one whose singer comes in on the and of 1. */
+export const Clip = obj({ audio: str(), at: num(), start: num(), bars: num(), offset: num() });
 export type Clip = Static<typeof Clip>;
 
 /** A voice as the engine stores it; one with clips was sung. */
-export const Part = obj({ clef: Clef, name: str(), clips: arr(Clip), notes: arr(Note) });
+export const Part = obj(
+	{
+		clef: Clef,
+		name: str(),
+		clips: arr(Clip),
+		notes: arr(Note),
+		sound: opt(str()),
+		volume: opt(num()),
+		pan: opt(num()),
+	},
+	{ open: true },
+);
 export type Part = Static<typeof Part>;
 
 /** A named place in the form, at bar `bar` (from 0). */
 export const Section = obj({ name: str(), bar: int() });
 
-export const Score = obj({ title: str(), bpm: num(), bars: int(), sections: arr(Section), parts: arr(Part) });
+const At0 = { at: num(), text: str() };
+export const Score = obj(
+	{
+		title: str(),
+		bpm: num(),
+		bars: int(),
+		sections: arr(Section),
+		parts: arr(Part),
+		keys: opt(arr(obj({ bar: int(), fifths: int() }, { open: true }))),
+		meters: opt(arr(obj({ bar: int(), beats: int(), unit: int() }, { open: true }))),
+		tempos: opt(arr(obj({ bar: int(), bpm: num() }, { open: true }))),
+		signs: opt(arr(obj({ bar: int() }, { open: true }))),
+		chords: opt(arr(obj(At0, { open: true }))),
+		texts: opt(arr(obj(At0, { open: true }))),
+		pickup: opt(num()),
+		swing: opt(num()),
+	},
+	{ open: true },
+);
 export type Score = Static<typeof Score>;
 
 /** Where a song came from. */
@@ -102,12 +149,12 @@ export type Mode = Static<typeof Mode>;
 const Voice = described(int({ min: 1, max: VOICES_MAX }), "The voice's number, counted from 1 at the top staff");
 const Bar = described(int({ min: 1, max: BARS_MAX }), "The bar's number, counted from 1 as musicians do");
 const At = described(
-	int({ min: 0, max: BAR - 1 }),
-	"Where in the bar, in sixteenths: 0 is beat 1, 4 is beat 2, 6 is the and of 2",
+	num({ min: 0, max: 64 }),
+	"Where in the bar, in sixteenths: in 4/4 0 is beat 1, 4 is beat 2, 6 is the and of 2; a triplet's second eighth is 1.3333",
 );
 const Length = described(
-	int({ min: 1, max: BAR * BARS_MAX }),
-	"In sixteenths: 4 is a quarter note; may cross barlines",
+	num({ min: 0.1, max: BAR * BARS_MAX }),
+	"In sixteenths: 4 is a quarter note, 0.5 a 32nd; may cross barlines; inside a tuplet as written (2 for its eighths)",
 );
 const Pitch = described(str({ min: 2, max: 6 }), "Name and octave, such as C4 (middle C), F#3 or Bb2");
 const Word = described(str({ max: 96 }), "The syllable sung on this note");
@@ -115,10 +162,39 @@ const Name = str({ min: 1, max: 96 });
 const Count = int({ min: 1, max: BARS_MAX });
 
 /** A note as an edit writes it. */
-export const NewNote = obj({ bar: Bar, at: At, pitch: Pitch, length: Length, word: opt(Word) });
+const Marks = arr(
+	oneOf(
+		...([
+			"staccato",
+			"staccatissimo",
+			"tenuto",
+			"accent",
+			"marcato",
+			"fermata",
+			"breath",
+			"trill",
+			"mordent",
+		] as const),
+		...(["inverted mordent", "turn", "tremolo", "arpeggio", "slide"] as const),
+	),
+	{ max: 8 },
+);
+const Dynamic = oneOf("ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp");
+export const NewNote = obj({
+	bar: Bar,
+	at: At,
+	pitch: Pitch,
+	length: Length,
+	word: opt(Word),
+	chord: opt(described(arr(Pitch, { max: 9 }), "The other notes of its chord")),
+	marks: opt(Marks),
+	dynamic: opt(Dynamic),
+});
 export type NewNote = Static<typeof NewNote>;
 
 const VoiceNotes = arr(NewNote, { max: 1024 });
+
+const Spot = obj({ bar: Bar, at: At });
 
 /** One musical change. Ops of one edit apply in order, all or none. */
 export const Op = union([
@@ -191,6 +267,112 @@ export const Op = union([
 			"Where the voice's first note goes; its other notes and its recordings move along, the song longer if need be",
 		),
 	}),
+	obj({
+		op: described(
+			lit("paste_bars"),
+			"Copies measures of a voice, notes and singing and all, over later ones: `to_bar` on, `times` in a row; the song grows for it",
+		),
+		voice: Voice,
+		from_bar: Bar,
+		count: Count,
+		to_bar: described(int({ min: 1, max: BARS_MAX + 1 }), "The first measure written over; one past the end adds"),
+		to_voice: opt(Voice),
+		times: opt(int({ min: 1, max: 32 })),
+	}),
+	obj({ op: described(lit("clear_bars"), "Empties measures of a voice"), voice: Voice, from_bar: Bar, count: Count }),
+	obj({
+		op: described(
+			lit("tuplet"),
+			"Makes the note or rest there `n` equal notes in its time (3: a triplet); write the others after",
+		),
+		voice: Voice,
+		bar: Bar,
+		at: At,
+		n: int({ min: 2, max: 9 }),
+	}),
+	obj({
+		op: described(
+			lit("mark_notes"),
+			"Marks and dynamics on the notes from one place to another, on top of what they have",
+		),
+		voice: Voice,
+		from: Spot,
+		to: described(Spot, "The place after the last note"),
+		marks: opt(Marks),
+		dynamic: opt(Dynamic),
+		clear: opt(described(bool(), "True: first take off every mark, line and dynamic there")),
+	}),
+	obj({
+		op: lit("line"),
+		voice: Voice,
+		from: Spot,
+		to: described(Spot, "The place after the last note"),
+		kind: oneOf("slur", "crescendo", "diminuendo", "8va", "8vb"),
+	}),
+	obj({
+		op: described(lit("set_chords"), "Chord symbols over the staves (Cm7, F13#11, Bb/D); '' takes one away"),
+		chords: arr(obj({ bar: Bar, at: At, text: str({ max: 96 }) }), { max: 512 }),
+	}),
+	obj({
+		op: lit("set_text"),
+		bar: Bar,
+		at: At,
+		text: described(str({ max: 96 }), "A direction over the staves; '' for none"),
+	}),
+	obj({
+		op: described(lit("set_key"), "The key from a bar on; notes keep their pitches and are spelled its way"),
+		bar: Bar,
+		fifths: described(int({ min: -7, max: 7 }), "Sharps, or flats below 0: Eb major is -3"),
+		minor: opt(bool()),
+	}),
+	obj({
+		op: described(lit("set_meter"), "The time signature from a bar on; notes stay where they are in time"),
+		bar: Bar,
+		beats: int({ min: 1, max: 16 }),
+		unit: described(int({ min: 2, max: 16 }), "2, 4, 8 or 16"),
+	}),
+	obj({
+		op: lit("set_pickup"),
+		length: described(num({ min: 0, max: 32 }), "Sixteenths in the first bar; 0: a whole bar"),
+	}),
+	obj({
+		op: described(
+			lit("set_tempo_change"),
+			"Another tempo from a bar on; bpm 0 takes it away. Not in a song with a recording",
+		),
+		bar: Bar,
+		bpm: num({ min: 0, max: 300 }),
+		text: opt(str({ max: 96 })),
+	}),
+	obj({
+		op: lit("set_swing"),
+		percent: described(int({ min: 50, max: 75 }), "Where offbeat eighths fall: 50 straight, 67 swung"),
+	}),
+	obj({
+		op: described(lit("set_sign"), "Repeats, endings and jumps of a bar; what is left out stays"),
+		bar: Bar,
+		repeat_start: opt(bool()),
+		repeat_end: opt(described(int({ min: 0, max: 9 }), "How many times in all it is played; 0: no repeat")),
+		endings: opt(described(arr(int({ min: 1, max: 9 }), { max: 9 }), "Heard only these times through; []: always")),
+		mark: opt(oneOf("", "segno", "coda", "to coda", "fine")),
+		jump: opt(oneOf("", "D.C.", "D.C. al Fine", "D.C. al Coda", "D.S.", "D.S. al Fine", "D.S. al Coda")),
+		double_line: opt(bool()),
+		new_line: opt(described(bool(), "The page's line breaks before it")),
+	}),
+	obj({
+		op: described(
+			lit("set_sound"),
+			"What a written voice plays on, how loud (1 as it is) and where (-1 left to 1 right)",
+		),
+		voice: Voice,
+		sound: opt(oneOf("tine", "piano", "organ", "strings", "guitar", "bass", "flute", "brass", "choir", "marimba")),
+		volume: opt(num({ min: 0, max: 2 })),
+		pan: opt(num({ min: -1, max: 1 })),
+	}),
+	obj({
+		op: described(lit("transpose_song"), "Every voice, its keys and chord symbols; recordings stay as sung"),
+		semitones: int({ min: -24, max: 24 }),
+	}),
 	obj({ op: lit("remove_voice"), voice: Voice }),
 	obj({ op: lit("rename_voice"), voice: Voice, name: Name }),
 	obj({ op: lit("set_clef"), voice: Voice, clef: Clef }),
@@ -225,6 +407,21 @@ export const EDIT_FIELDS = {
 	ops: arr(Op, { min: 1, max: 1024 }),
 };
 export const EditArgs = obj(EDIT_FIELDS);
+/**
+ * A whole score as a call carries it: JSON text. What a call is given has a closed shape, and a score's is open, so that nothing
+ * of a newer engine's is lost on the way through here.
+ */
+export const packed = (score: Score): string => JSON.stringify(score);
+/** The score of a `packed` one, checked. */
+export function unpacked(text: string): Score {
+	const score: unknown = JSON.parse(text);
+	const problem = checkValue(Score, score);
+	if (problem !== undefined) throw new Error(`not a score: ${JSON.stringify(problem).slice(0, 300)}`);
+	return score as Score;
+}
+
+/** An edit made by hand on a page: the whole song after it, `packed`. */
+export const PutArgs = obj({ revision: str(), label: str({ min: 1, max: 80 }), score: str({ max: 8_000_000 }) });
 
 /** What a new draft of the recording takes. */
 export const REDRAFT_FIELDS = {
@@ -252,6 +449,7 @@ export const SongKind = earwormsPlugin.thing("song", {
 		take: method(obj({ audio: str({ pattern: "^[a-f0-9]{32}\\.wav$" }) }), str()),
 		/** Applies `ops` to the song at `revision`, all or none, as one step of the history. */
 		edit: method(EditArgs, Done),
+		put: method(PutArgs, Done),
 		/** Drafts the recording's notes again, as one step of the history. */
 		redraft: method(RedraftArgs, Done),
 		undo: method(obj({}), Done),
@@ -270,7 +468,7 @@ export const SongKind = earwormsPlugin.thing("song", {
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["read", "edit", "redraft", "undo", "redo", "setMode", "version", "keep"],
+			gives: ["read", "edit", "put", "redraft", "undo", "redo", "setMode", "version", "keep"],
 			atLeast: participant,
 		},
 	},

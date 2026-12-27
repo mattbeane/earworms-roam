@@ -6,6 +6,7 @@ import {
 	arr,
 	bool,
 	defineFacet,
+	described,
 	int,
 	nullable,
 	num,
@@ -28,8 +29,19 @@ import {
 	thingTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { Done, EDIT_FIELDS, Mode, REDRAFT_FIELDS, Section, ShownVoice, SongId, SongKind } from "./contract.ts";
-import { noteLine } from "./music.ts";
+import {
+	Done,
+	EDIT_FIELDS,
+	Mode,
+	REDRAFT_FIELDS,
+	type Score,
+	Section,
+	ShownVoice,
+	SongId,
+	SongKind,
+} from "./contract.ts";
+import { barOf, meterAt } from "./engine/edit.js";
+import { noteLine, placeName } from "./music.ts";
 import { partnerPrompt } from "./partner.ts";
 
 const OPEN = agentTool(Workspace.name, "open");
@@ -37,18 +49,18 @@ const SONG_FROM = `\`song\` from ${agentTool(Workspace.name, "things")} or a mak
 
 const INSTRUCTIONS = [
 	"Read, then edit with the `revision` you read. A refusal that the song changed means someone edited it: read again.",
-	"A song is 4/4 in sixteenths, 1 to 128 bars. A note is named by its voice, its `bar` (from 1) and where in the bar it " +
-		"starts (`at`: 0, 4, 8, 12 are beats 1 to 4). Notes may be held over barlines.",
+	"A song is 1 to 128 bars; times are in sixteenths. A note is named by its voice, its `bar` (from 1) and where in the bar " +
+		"it starts (`at`: in 4/4 0, 4, 8, 12 are beats 1 to 4). Notes may be held over barlines.",
 	"One edit is one step of the undo history, which people share with you: put a whole musical idea in one edit and label " +
 		"it as a musician would ('walk the bass up to F#').",
 	"Rhythm: set_length changes a note's or a rest's length in place, or with `push` moves everything after it along. Push " +
 		"takes the later notes of a sung voice off its recording, so there use it only when asked. write_notes writes over " +
 		"what is there.",
-	"Build form with bars: copy_bars repeats a phrase with its recordings, add_bars makes room, set_section names a verse. " +
+	"To put measures of one voice over later ones use paste_bars; clear_bars empties them. Build form with bars: copy_bars repeats a phrase with its recordings, add_bars makes room, set_section names a verse. " +
 		"Then vary the copies: a song that only repeats is a loop.",
-	"What the engine can't hold: triplets and swing, other meters, key signatures and flats (it spells sharps), chord " +
-		"symbols, dynamics. A voice sings one note at a time: write chords as several voices. Every written voice plays on " +
-		"the same keys sound, so say what instrument you mean in its name.",
+	"Notation: tuplet, mark_notes, line, set_chords, set_key, set_meter, set_pickup, set_sign (repeats, endings, D.C.), " +
+		"set_swing, set_sound. A note may be a chord (`chord`); lines that move apart are separate voices. Only grace notes, " +
+		"verses after the first and stems are for the person's hand alone.",
 	"A sung voice keeps its recording as sung; edits to its notes are heard in Keys. Never replace a sung voice's notes with " +
 		"an invention of yours unless asked; add a voice.",
 	"A melody that starts on the wrong beat: move_voice puts its first note where it belongs and takes the rest and the " +
@@ -130,12 +142,39 @@ const Shown = obj({
 	bpm: num(),
 	bars: int(),
 	sections: arr(Section),
+	meter: str(),
+	over_the_staves: described(arr(str()), "Keys, meters, tempos, chord symbols, texts and repeats, by bar"),
 	mode: Mode,
 	undo: nullable(str()),
 	redo: nullable(str()),
 	from: obj({ recording: nullable(str()), can_redraft: bool(), heard: str(), note: str(), is_a_version: bool() }),
 	voices: arr(ShownVoice),
 });
+
+const meterOf = (score: Score) => {
+	const { beats, unit } = meterAt(score, 0);
+	return { beats, unit };
+};
+
+/** What stands over the staves, one line for each thing, in order. */
+function overStaves(score: Score): string[] {
+	const said = [
+		...(score.keys ?? []).map(
+			(k) => [k.bar, `key of ${Math.abs(k.fifths)} ${k.fifths < 0 ? "flats" : "sharps"}`] as const,
+		),
+		...(score.meters ?? []).map((m) => [m.bar, `${m.beats}/${m.unit}`] as const),
+		...(score.tempos ?? []).map((t) => [t.bar, `${t.bpm} beats a minute`] as const),
+		...(score.signs ?? []).map(({ bar, ...sign }) => [bar, JSON.stringify(sign)] as const),
+	].map(([bar, text]) => [bar, `bar ${bar + 1}: ${text}`] as const);
+	const placed = [...(score.chords ?? []), ...(score.texts ?? [])].map(
+		({ at, text }) => [barOf(score, at), `${placeName(score, at)} ${text}`] as const,
+	);
+	return [
+		...(score.pickup === undefined ? [] : [`pickup of ${score.pickup} sixteenths`]),
+		...(score.swing === undefined ? [] : [`swing ${score.swing}%`]),
+		...[...said, ...placed].sort(([a], [b]) => a - b).map(([, text]) => text),
+	];
+}
 
 function read() {
 	return defineTool({
@@ -157,13 +196,18 @@ function read() {
 						throw new Error("Earworms isn't running. Ask the person to open Earworms.command, then read again.");
 					}
 					const { score, about } = now;
-					const inside = (start: number) => start >= (from_bar - 1) * 16 && start < to_bar * 16;
+					const inside = (start: number) => {
+						const bar = barOf(score, start) + 1;
+						return bar >= from_bar && bar <= to_bar;
+					};
 					return {
 						revision: now.revision,
 						title: score.title,
 						bpm: score.bpm,
 						bars: score.bars,
 						sections: score.sections.map(({ name, bar }) => ({ name, bar: bar + 1 })),
+						meter: Object.values(meterOf(score)).join("/"),
+						over_the_staves: overStaves(score),
 						mode: ref.mode.value,
 						undo: ref.history.value.undo,
 						redo: ref.history.value.redo,
@@ -178,8 +222,11 @@ function read() {
 							voice: i + 1,
 							name,
 							clef,
-							sung_in_bars: clips.map(({ at, bars }) => [at + 1, at + bars]),
-							notes: notes.filter(({ start }) => inside(start)).map(noteLine),
+							sung_in_bars: clips.map(({ at, bars }) => [
+								barOf(score, at * 16) + 1,
+								barOf(score, (at + bars) * 16 - 0.01) + 1,
+							]),
+							notes: notes.filter(({ start }) => inside(start)).map((note) => noteLine(score, note)),
 						})),
 					};
 				}, context),

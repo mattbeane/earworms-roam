@@ -12,7 +12,18 @@ import {
 	reportError,
 	str,
 } from "@earendil-works/pi-roam/v1";
-import { Done, EditArgs, History, RedraftArgs, type Score, Song, SongId } from "./contract.ts";
+import {
+	Done,
+	EditArgs,
+	History,
+	PutArgs,
+	packed,
+	RedraftArgs,
+	type Score,
+	Song,
+	SongId,
+	unpacked,
+} from "./contract.ts";
 import {
 	EngineError,
 	engineUrl,
@@ -39,6 +50,7 @@ export const SongLink = earwormsPlugin.local("song-link", {
 		look: method(obj({}), Song),
 		take: method(obj({ audio: str() }), str()),
 		edit: method(EditArgs, Done),
+		put: method(PutArgs, Done),
 		redraft: method(RedraftArgs, Done),
 		undo: method(obj({}), Done),
 		redo: method(obj({}), Done),
@@ -102,7 +114,10 @@ export function serveSongs(host: FacetHost<PiRoamPrincipal>): void {
 						? shownNow
 						: await songOf(url, id);
 				const { revision, score } = current;
-				const ends = await store.seen({ song: id, revision, score, label: ELSEWHERE }, BACKGROUND_CONTEXT);
+				const ends = await store.seen(
+					{ song: id, revision, score: packed(score), label: ELSEWHERE },
+					BACKGROUND_CONTEXT,
+				);
 				show(current, ends);
 				return { now: current, ends };
 			} catch (error) {
@@ -135,7 +150,7 @@ export function serveSongs(host: FacetHost<PiRoamPrincipal>): void {
 		const did = async (before: Ready, ready: Ready, label: string) => {
 			if (ready.revision === before.revision) return { did: null, revision: ready.revision };
 			const { revision, score } = ready;
-			show(ready, await store.did({ song: ready.song, revision, score, label }, BACKGROUND_CONTEXT));
+			show(ready, await store.did({ song: ready.song, revision, score: packed(score), label }, BACKGROUND_CONTEXT));
 			return { did: label, revision };
 		};
 
@@ -146,7 +161,10 @@ export function serveSongs(host: FacetHost<PiRoamPrincipal>): void {
 				if (target === null) return { did: null, revision: now.revision };
 				const ready = await putScore(url, now.song, now.revision, target.score).catch(refusal);
 				const { revision, score } = ready;
-				show(ready, await store.stepped({ song: now.song, revision, score, from }, BACKGROUND_CONTEXT));
+				show(
+					ready,
+					await store.stepped({ song: now.song, revision, score: packed(score), from }, BACKGROUND_CONTEXT),
+				);
 				return { did: target.label, revision };
 			});
 
@@ -184,6 +202,12 @@ export function serveSongs(host: FacetHost<PiRoamPrincipal>): void {
 					}
 					return did(now, await putScore(url, now.song, revision, score).catch(refusal), label);
 				}),
+			put: ({ revision, label, score }) =>
+				inTurn(async () => {
+					const { now } = await current();
+					if (now.revision !== revision) throw stale();
+					return did(now, await putScore(url, now.song, revision, unpacked(score)).catch(refusal), label);
+				}),
 			redraft: ({ revision, ...how }) =>
 				inTurn(async () => {
 					const { now } = await current();
@@ -211,14 +235,14 @@ export function serveSongs(host: FacetHost<PiRoamPrincipal>): void {
 		async function keepAs(home: string, now: Ready) {
 			const before = await songOf(url, home).catch(refusal);
 			await store.seen(
-				{ song: home, revision: before.revision, score: before.score, label: ELSEWHERE },
+				{ song: home, revision: before.revision, score: packed(before.score), label: ELSEWHERE },
 				BACKGROUND_CONTEXT,
 			);
 			const score = { ...now.score, title: before.score.title };
 			const { revision, score: kept } = await putScore(url, home, before.revision, score).catch(refusal);
 			if (revision === before.revision) return { did: null, revision };
 			const label = `keep “${now.score.title}”`.slice(0, 80);
-			await store.did({ song: home, revision, score: kept, label }, BACKGROUND_CONTEXT);
+			await store.did({ song: home, revision, score: packed(kept), label }, BACKGROUND_CONTEXT);
 			return { did: label, revision };
 		}
 	});

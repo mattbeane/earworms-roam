@@ -12,13 +12,13 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { BAR, type Mode, type Song, type SongKind } from "./contract.ts";
+import type { Mode, Score, Song, SongKind } from "./contract.ts";
 import { useEdits } from "./edits.ts";
+import { barOf, type Sel, total } from "./engine/edit.js";
 import { EngineFrame, onThisMac, showsEngine } from "./engine-frame.tsx";
 import { messages } from "./messages.ts";
 import { Palette } from "./palette.tsx";
 import { type Bars, Player, type Sound } from "./player.ts";
-import type { Picked } from "./selection.ts";
 import styles from "./song.module.css";
 import { type Hand, StaffEditor } from "./staff.tsx";
 import { useTaps } from "./taps.ts";
@@ -110,7 +110,7 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: what a change of each has to be heard
 	useEffect(() => carryOn(), [revision, sound, muted, loop, bars?.from, bars?.to]);
 
-	useLitNotes(staff, playing, svg, () => player.current?.position());
+	useLitNotes(staff, score, playing, svg, () => player.current?.position());
 	usePickedBars(staff, bars, svg);
 	/** A bar pressed: that one; then another, all up to it; one already picked, none. */
 	const pick = (bar: number) => {
@@ -126,9 +126,9 @@ function Sheet({ held, song }: { readonly held: Held; readonly song: Ready }) {
 		if (bar >= 0 && bar < score.bars) setPicked({ from: bar, to: bar });
 	};
 	const edits = useEdits(write, score, revision);
-	const [chosen, setHeldNotes] = useState<Picked | null>(null);
+	const [chosen, setHeldNotes] = useState<Sel | null>(null);
 	// What was picked may be gone since: somebody else edits too.
-	const notes = chosen !== null && chosen.part < score.parts.length && chosen.from < score.bars * BAR ? chosen : null;
+	const notes = chosen !== null && chosen.p < score.parts.length && chosen.from < total(score) ? chosen : null;
 	const [hand, setHand] = useState<Hand>({ length: 4, pencil: false, push: false });
 	const [zoom, setZoom] = useState(1.5);
 	const word = useRef<HTMLInputElement>(null);
@@ -353,6 +353,7 @@ function usePickedBars(staff: React.RefObject<HTMLDivElement | null>, bars: Bars
 /** Marks the notes sounding now (`data-lit`) on the engraving, which React sets whole and never reads back. */
 function useLitNotes(
 	staff: React.RefObject<HTMLDivElement | null>,
+	score: Score,
 	playing: boolean,
 	svg: string,
 	position: () => number | undefined,
@@ -367,19 +368,23 @@ function useLitNotes(
 		});
 		let frame = 0;
 		let shown = -1;
+		let was = -1;
 		const draw = () => {
 			frame = requestAnimationFrame(draw);
 			const place = now();
-			const tick = place === undefined ? -1 : Math.floor(place);
+			// As fine as a 64th.
+			const tick = place === undefined ? -1 : Math.floor(place * 4) / 4;
 			if (tick === shown) return;
 			// The line it is on stays in sight.
-			if (tick >= 0 && Math.floor(tick / BAR) !== Math.floor(shown / BAR)) {
+			const bar = tick < 0 ? -1 : barOf(score, tick);
+			if (bar !== was)
 				staff.current
-					?.querySelector(`[data-bar="${Math.floor(tick / BAR)}"]`)
+					?.querySelector(`[data-bar="${bar}"]`)
 					?.scrollIntoView({ block: "nearest", inline: "nearest" });
-			}
+			was = bar;
 			shown = tick;
-			for (const { note, start, end } of notes) note.toggleAttribute("data-lit", tick >= start && tick < end);
+			for (const { note, start, end } of notes)
+				note.toggleAttribute("data-lit", tick >= start - 1e-6 && tick < end - 1e-6);
 		};
 		draw();
 		return () => {

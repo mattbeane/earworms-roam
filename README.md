@@ -28,8 +28,8 @@ another address.
 
 ## What it can't do yet
 
-The engine has no triplets or swing, meters other than 4/4, key signatures, flats, chord symbols, dynamics or
-instruments. Singing a part over a song happens in Earworms' own page, on the Mac.
+What Earworms' own page can't is in its `FEATURES.md`. The views that stand in for it elsewhere show and play everything a song
+holds, and edit pitches, lengths, places, words and copies of it. For the rest, ask Pi there.
 
 ## Develop
 
@@ -44,6 +44,9 @@ npm run check
 npm test
 npm run test:page
 ```
+
+`engine/` is a copy of the engine's own score library (every edit, playback, where things are on the engraving), so that Pi, the
+page and these views do the same to a song. Run `./sync-engine.sh` after the engine's changes; a test fails until then.
 
 `contract.ts` is the song kind and the library. On the server: `engine-api.ts` speaks to the engine, `song-server.ts` follows
 and edits a song, `library-server.ts` the list and the sessions, `store.ts` the histories. `music.ts` is the edits,

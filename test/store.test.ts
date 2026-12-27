@@ -19,55 +19,89 @@ import {
 	str,
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, openNodeSqliteDatabase } from "@earendil-works/pi-roam/v1/server";
+import { packed } from "../contract.ts";
 import { earwormsPlugin } from "../plugin.ts";
-import { EarwormsStore, HeadsV1, StepsV1, serveStore } from "../store.ts";
+import { EarwormsStore, HeadsV1, HeadsV2, StepsV1, StepsV2, serveStore } from "../store.ts";
 import { SUNG } from "./real-engine.ts";
 
-/** `SUNG` as version 1 kept it. */
-const OLD = {
+/** `SUNG` as version 1 kept it: its recordings on their bars. */
+const V1 = {
 	...SUNG,
 	parts: SUNG.parts.map((part) => ({ ...part, clips: part.clips.map(({ offset: _, ...clip }) => clip) })),
+};
+/** As version 2 did: one of them late by an eighth. */
+const LATE = {
+	...SUNG,
+	parts: SUNG.parts.map((part) => ({ ...part, clips: part.clips.map((clip) => ({ ...clip, offset: 2 })) })),
 };
 const OldStore = earwormsPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: { fill: method(obj({ song: str() })) },
 });
-const old = defineFacet((host) => {
-	host.serve(OldStore, (_params, self) => {
-		const [heads, steps] = [self.table(HeadsV1), self.table(StepsV1)];
-		return {
-			fill: ({ song }, ctx) =>
-				self.tx(async (tx) => {
-					tx.put(heads, { song, revision: "r2", score: { ...OLD, title: "Now" }, undo: 1, redo: 0 });
-					tx.put(steps, { song, way: "undo", n: 1, label: "drop the lead", score: OLD });
-					return null;
-				}, ctx),
-		};
-	});
-});
-
-it("keeps the undo steps of version 1, their recordings on their bars", async () => {
-	const folder = await mkdtemp(join(tmpdir(), "earworms-store-"));
-	try {
-		const path = join(folder, "store.db");
-		await on(path, old, async (host) => {
-			await (await host.get(OldStore, {}, context)).fill({ song: "main" }, context);
+/** The store as the plugin's version `from` served it. */
+const old = (from: 1 | 2) =>
+	defineFacet((host) => {
+		host.serve(OldStore, (_params, self) => {
+			const row = { revision: "r2", undo: 1, redo: 0 };
+			const step = { way: "undo", n: 1, label: "drop the lead" };
+			if (from === 1) {
+				const [heads, steps] = [self.table(HeadsV1), self.table(StepsV1)];
+				return {
+					fill: ({ song }, ctx) =>
+						self.tx(async (tx) => {
+							tx.put(heads, { song, ...row, score: { ...V1, title: "Now" } });
+							tx.put(steps, { song, ...step, score: V1 });
+							return null;
+						}, ctx),
+				};
+			}
+			const [heads, steps] = [self.table(HeadsV2), self.table(StepsV2)];
+			return {
+				fill: ({ song }, ctx) =>
+					self.tx(async (tx) => {
+						tx.put(heads, { song, ...row, score: { ...LATE, title: "Now" } });
+						tx.put(steps, { song, ...step, score: LATE });
+						return null;
+					}, ctx),
+			};
 		});
-		await on(
-			path,
-			defineFacet((host) => serveStore(host)),
-			async (host) => {
-				const store = await host.get(EarwormsStore, {}, context);
-				const now = { song: "main", revision: "r2", score: SUNG, label: "elsewhere" };
-				const ends = await store.seen(now, context);
-				assert.deepEqual(ends, { undo: { label: "drop the lead", score: SUNG }, redo: null });
-			},
-		);
-	} finally {
-		await rm(folder, { recursive: true, force: true });
-	}
-});
+	});
+
+for (const [from, kept] of [
+	[1, SUNG],
+	[2, LATE],
+] as const) {
+	it(`keeps the undo steps of version ${from}`, async () => {
+		const folder = await mkdtemp(join(tmpdir(), "earworms-store-"));
+		try {
+			const path = join(folder, "store.db");
+			await on(path, old(from), async (host) => {
+				await (await host.get(OldStore, {}, context)).fill({ song: "main" }, context);
+			});
+			await on(
+				path,
+				defineFacet((host) => serveStore(host)),
+				async (host) => {
+					const store = await host.get(EarwormsStore, {}, context);
+					const now = { song: "main", revision: "r2", score: packed(SUNG), label: "elsewhere" };
+					const ends = await store.seen(now, context);
+					assert.deepEqual(ends, { undo: { label: "drop the lead", score: kept }, redo: null });
+					// What a score holds since goes in and comes out whole.
+					const rich = { ...SUNG, keys: [{ bar: 0, fifths: -3, minor: true }], swing: 67 };
+					await store.did({ song: "main", revision: "r3", score: packed(rich), label: "in C minor" }, context);
+					const after = await store.did(
+						{ song: "main", revision: "r4", score: packed(SUNG), label: "back" },
+						context,
+					);
+					assert.deepEqual(after.undo, { label: "back", score: rich });
+				},
+			);
+		} finally {
+			await rm(folder, { recursive: true, force: true });
+		}
+	});
+}
 
 async function on(path: string, facet: Facet<PiRoamPrincipal>, work: (host: Host<PiRoamPrincipal>) => Promise<void>) {
 	const store = await openStore(sqliteBackend(await openNodeSqliteDatabase(path)), context);

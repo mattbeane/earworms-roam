@@ -87,7 +87,7 @@ for (const [name, viewport] of [["phone", PHONE]] as const) {
 		// Pitch: a drag straight up, two semitones; then the keys, faster than the engine answers.
 		const top = (await browser.box("[data-earworms-staff]")).y;
 		await browser.click(head(1));
-		await picked("F#3 · 8th · 1.2");
+		await picked("F♯3 · 8th");
 		assert.equal((await browser.box("[data-earworms-staff]")).y, top, "the staff stays under the pointer");
 		await browser.screenshot(join(SHOTS, `editor-picked-${name}.png`));
 		let at = await middle(head(1));
@@ -127,7 +127,7 @@ for (const [name, viewport] of [["phone", PHONE]] as const) {
 
 		// A rest: picked, made shorter in place, then with Push.
 		await browser.click(".rest[data-start='6']");
-		await picked("rest · 8th · 1.2&");
+		await picked("Rest · 8th");
 		await browser.screenshot(join(SHOTS, `editor-rest-${name}.png`));
 		await key("3");
 		await becomes("0+4:54 4+2:54 7+5:48 16+8:52");
@@ -168,7 +168,7 @@ for (const [name, viewport] of [["phone", PHONE]] as const) {
 		await becomes("0+4:54 4+2:54 8+4:48 16+8:52");
 		const [first, second] = [await middle(head(0)), await middle(head(1))];
 		await browser.drag(head(0), (first.x + second.x) / 2, first.y, async () => {
-			assert.equal(await browser.text("[data-earworms-spot]"), "bar 1 · 1 & · the whole voice");
+			assert.equal(await browser.text("[data-earworms-spot]"), "1 · 1 & · the whole voice");
 		});
 		await becomes("2+4:54 6+2:54 10+4:48 18+8:52");
 		assert.equal((await engine.score()).score.parts[0]!.clips[0]!.offset, 2);

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0]
+
+- Pi writes and reads everything a song now holds: measures of a voice pasted and cleared, tuplets, chords, marks, dynamics, slurs
+  and hairpins, chord symbols, keys, meters, pickups, repeats and endings, tempo changes, swing and sounds.
+- Pi, the engine's page and this plugin's views edit and play with one library.
+- Kept undo histories move to version 3, once: 0.5 can't open them afterwards.
+
 ## [0.5.1]
 
 - A window opened before Pi was told it may show Earworms' page says so and reloads, where it was blank.

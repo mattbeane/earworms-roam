@@ -3,9 +3,8 @@
 
 import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
-import type { Score } from "./contract.ts";
-import { EditRefused, edited } from "./music.ts";
-import type { Command, Picked } from "./selection.ts";
+import { packed, type Score } from "./contract.ts";
+import type { Made, Sel } from "./engine/edit.js";
 import type { SongHeld } from "./song-view.tsx";
 
 type Write = NonNullable<SongHeld["can"]["write"]>;
@@ -13,8 +12,11 @@ type Write = NonNullable<SongHeld["can"]["write"]>;
 export type Edits = {
 	/** The song with every edit made so far, sent or not. */
 	readonly latest: () => Score;
-	/** Makes the edit `command` answers for the latest song, and tells `done` what is picked after it; not when none was made. */
-	readonly make: (command: (score: Score) => Command | null, done?: (next: Picked) => void) => void;
+	/**
+	 * Makes the edit `command` answers for the latest song, called `label` in the history, and tells `done` what is picked
+	 * after it; not when none was made.
+	 */
+	readonly make: (label: string, command: (score: Score) => Made | null, done?: (next: Sel) => void) => void;
 	/** Undo or redo, after the edits still on their way. */
 	readonly step: (way: "undo" | "redo") => void;
 	readonly error: string | undefined;
@@ -53,29 +55,29 @@ export function useEdits(write: Write | undefined, score: Score, revision: strin
 	};
 	/** Undos and redos not yet shown: what they bring back isn't known here, so edits after them wait. */
 	const stepping = useRef(0);
-	const make: Edits["make"] = (command, done) => {
+	const make: Edits["make"] = (label, command, done) => {
 		if (write === undefined) return;
 		setProblem(undefined);
 		try {
 			const made = command(latest());
 			if (made === null) return;
-			const next = edited(latest(), made.ops);
 			ahead.current ??= { ...shown.current, out: 0 };
 			const turn = ahead.current;
+			const { score: next, sel } = made;
 			turn.score = next;
-			const { label, ops } = made;
-			send(() => action.overlap((ctx) => write.edit({ revision: turn.revision, label, ops: [...ops] }, ctx)));
-			done?.(made.next);
+			send(() => action.overlap((ctx) => write.put({ revision: turn.revision, label, score: packed(next) }, ctx)));
+			if (sel !== null) done?.(sel);
 		} catch (error) {
-			if (!(error instanceof EditRefused)) throw error;
+			// Earworms' library refuses in words, as a plain error.
+			if (!(error instanceof Error) || error.constructor !== Error) throw error;
 			setProblem(error.message);
 		}
 	};
 	return {
 		latest,
-		make: (command, done) => {
-			if (stepping.current === 0) return make(command, done);
-			queue.current = queue.current.then(() => make(command, done));
+		make: (label, command, done) => {
+			if (stepping.current === 0) return make(label, command, done);
+			queue.current = queue.current.then(() => make(label, command, done));
 		},
 		step: (way) => {
 			if (write === undefined) return;
