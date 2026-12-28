@@ -536,18 +536,29 @@ export function tied(score, sel, length) {
     return { p: sel.p, from: mine.start, to };
   });
 }
+// The first picked note as two, the second struck anew at `at`.
+function parted(score, sel, at, picked) {
+  return changed(score, sel, (next) => {
+    const part = next.parts[sel.p],
+      [mine] = notesIn(next, { ...sel, last: sel.p }),
+      to = end(mine),
+      { word, verses, grace, dynamic, marks, ...rest } = copy(mine);
+    mine.length = q(at - mine.start);
+    part.notes.push({ ...rest, start: at, length: q(to - at), word: '' });
+    return picked && { p: sel.p, from: at, to };
+  });
+}
 // The note cut in two halves.
 export function split(score, sel) {
   const [n] = notesIn(score, { ...sel, last: sel.p });
   if (!n || n.length <= 0.25) return null;
-  return changed(score, sel, (next) => {
-    const part = next.parts[sel.p],
-      [mine] = notesIn(next, { ...sel, last: sel.p });
-    const half = q(mine.length / 2),
-      { word, verses, grace, dynamic, marks, ...rest } = copy(mine);
-    mine.length = half;
-    part.notes.push({ ...rest, start: q(mine.start + half), length: half, word: '' });
-  });
+  return parted(score, sel, q(n.start + n.length / 2));
+}
+// The tie at a time taken out: two notes, the second one picked, so that taking that out too leaves the note shorter.
+export function untied(score, sel, at = sel.tie) {
+  const [n] = notesIn(score, { ...sel, last: sel.p });
+  if (!n || !(at > n.start + EPS && at < end(n) - EPS)) return null;
+  return parted(score, sel, at, true);
 }
 
 // ---- Writing, taking out
@@ -570,6 +581,8 @@ export function written(score, sel, notes) {
 }
 // Silence where there were notes. Whole measures lose their recordings there too, or Voices would still sing them.
 export function erased(score, sel) {
+  // A tie is a sign of its own to whoever picks it.
+  if (sel.tie !== undefined) return untied(score, sel);
   const sung = sel.bars && voices(sel).some((p) => score.parts[p].clips.some((c) => slice(c, sel.from, sel.to)));
   if (!notesIn(score, sel).length && !sung && !sel.bars) return null;
   return changed(score, sel, (next) => {

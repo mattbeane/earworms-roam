@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.1]
+
+- The engine's newer score library: a tie can be taken out.
+
 ## [0.7.0]
 
 - Yolo: Pi writes three full songs around a song's hook, and ACE Music Flash sings and plays them on this computer. They show up
