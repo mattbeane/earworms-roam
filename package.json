@@ -1,6 +1,6 @@
 {
 	"name": "beane-earworms",
-	"version": "0.6.0",
+	"version": "0.6.1",
 	"description": "Your songs in Pi: dump voice memos and lines, see and play them as notation, and develop them with your session's agent, on a local Earworms engine.",
 	"keywords": [
 		"pi-roam-plugin"

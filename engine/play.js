@@ -56,9 +56,19 @@ export function levels(part) {
 export function events(score, part, plan) {
   const found = [],
     loud = levels(part);
-  for (const { bar, from, to, at, tick } of plan)
-    part.notes.forEach((n, i) => {
-      if (n.start < from - EPS || n.start >= to - EPS) return;
+  // Which notes each bar has, once: a long song would be read through again for every bar of it.
+  const inBar = new Map(),
+    lines = [...new Map(plan.map((s) => [s.bar, s])).values()].sort((x, y) => x.from - y.from);
+  let k = 0;
+  part.notes.forEach((n, i) => {
+    while (k < lines.length && n.start >= lines[k].to - EPS) k++;
+    const line = lines[k];
+    if (line && n.start >= line.from - EPS) inBar.set(line.bar, [...(inBar.get(line.bar) ?? []), i]);
+  });
+  const slurs = (part.spans || []).filter((s) => s.kind === 'slur');
+  for (const { bar, from, at, tick } of plan)
+    for (const i of inBar.get(bar) ?? []) {
+      const n = part.notes[i];
       const marks = n.marks || [],
         level = loud[i],
         after = part.notes[i + 1];
@@ -66,7 +76,7 @@ export function events(score, part, plan) {
       let hold = at + swung(n.start + n.length - from, score.swing) * tick - begin;
       if (marks.includes('staccatissimo')) hold *= 0.3;
       else if (marks.includes('staccato')) hold *= 0.5;
-      const slur = (part.spans || []).some((s) => s.kind === 'slur' && s.start <= n.start && n.start + n.length < s.end);
+      const slur = slurs.some((s) => s.start <= n.start && n.start + n.length < s.end);
       const { fifths } = keyAt(score, bar),
         above = pitchOn(stepOf(n.pitch, fifths, n.spell) + 1, fifths),
         below = pitchOn(stepOf(n.pitch, fifths, n.spell) - 1, fifths);
@@ -93,7 +103,7 @@ export function events(score, part, plan) {
         const late = marks.includes('arpeggio') ? 0.035 * (k + 1) : 0;
         add(p, begin + late, Math.max(0.03, hold - late));
       });
-    });
+    }
   return found;
 }
 
@@ -112,6 +122,8 @@ const SOUNDS = {
 };
 export const SOUND_NAMES = Object.keys(SOUNDS);
 
+// How long a note is heard, its ringing on included.
+export const ringing = ({ hold }, sound = 'tine') => hold + (SOUNDS[sound] ?? SOUNDS.tine).release * 4;
 // Adds one struck note to the two channels.
 export function strike(left, right, rate, { at, hold, pitch, level = 1, to }, sound = 'tine', pan = 0) {
   const { partials, attack, fade, release, level: own, vibrato } = SOUNDS[sound] ?? SOUNDS.tine;
@@ -171,45 +183,67 @@ export function stretched(data, speed, rate) {
   return out;
 }
 
-// The two channels of a song. `takes` holds each recording's samples by its name.
-export function render(score, { rate, mode = 'both', muted = new Set(), solo = null, plan, speed = 1, takes = new Map(), metronome = false }) {
-  const length = Math.max(1, Math.round(rate * seconds(plan)));
-  const left = new Float32Array(length),
-    right = new Float32Array(length);
-  const slow = new Map();
+// What a plan sounds, in order: `notes` to strike, each with its sound and side, and `takes`, stretches of recordings
+// { audio, at, from, length (seconds, `from` in the recording at this speed), gain, pan }.
+export function cues(score, { mode = 'both', muted = new Set(), solo = null, plan, speed = 1, metronome = false }) {
+  const notes = [],
+    takes = [];
   score.parts.forEach((part, i) => {
     if (solo != null ? i !== solo : muted.has(i)) return;
     const volume = part.volume ?? 1,
       pan = part.pan ?? 0;
     if (mode !== 'notes')
       for (const c of part.clips) {
-        if (!slow.has(c.audio)) slow.set(c.audio, stretched(takes.get(c.audio) ?? new Float32Array(0), speed, rate));
-        const data = slow.get(c.audio);
-        // A recording is as fast as its song: `one` samples a sixteenth.
-        const one = (rate * 15) / score.bpm / speed;
+        // A recording is as fast as its song.
+        const tick = 15 / score.bpm / speed;
+        let last = null;
         for (const s of plan) {
           const a = Math.max(s.from, c.at * 16),
             b = Math.min(s.to, (c.at + c.bars) * 16);
           if (b <= a) continue;
-          const from = Math.round((c.start * 16 + a - c.at * 16 - (c.offset || 0)) * one),
-            to = Math.round((s.at + (a - s.from) * s.tick) * rate);
-          const count = Math.min(Math.round((b - a) * one), data.length - from, length - to);
-          const [gl, gr] = [Math.min(1, 1 - pan) * 0.72 * volume, Math.min(1, 1 + pan) * 0.72 * volume];
-          for (let j = Math.max(0, -from); j < count; j++) {
-            left[to + j] += data[from + j] * gl;
-            right[to + j] += data[from + j] * gr;
-          }
+          let from = (c.start * 16 + a - c.at * 16 - (c.offset || 0)) * tick,
+            at = s.at + (a - s.from) * s.tick,
+            length = (b - a) * tick;
+          // Nothing before the recording starts.
+          if (from < 0) [at, length, from] = [at - from, length + from, 0];
+          if (length <= 0) continue;
+          // On over the bar line in one breath.
+          if (last && Math.abs(last.at + last.length - at) < 1e-4 && Math.abs(last.from + last.length - from) < 1e-4) last.length += length;
+          else takes.push((last = { audio: c.audio, at, from, length, gain: 0.72 * volume, pan }));
         }
       }
     if (mode !== 'takes' || !part.clips.length)
-      for (const e of events(score, part, plan)) strike(left, right, rate, { ...e, level: e.level * volume }, part.sound, pan);
+      for (const e of events(score, part, plan)) notes.push({ ...e, level: e.level * volume, sound: part.sound ?? 'tine', pan });
   });
   if (metronome)
     for (const s of plan)
       beatsIn(score, s.bar).forEach((beat, k) => {
         const strong = k === 0 && !(s.bar === 0 && score.pickup);
-        strike(left, right, rate, { at: s.at + Math.max(0, beat) * s.tick, hold: 0.02, pitch: strong ? 96 : 88, level: 0.7 }, 'marimba');
+        notes.push({ at: s.at + Math.max(0, beat) * s.tick, hold: 0.02, pitch: strong ? 96 : 88, level: 0.7, sound: 'marimba', pan: 0 });
       });
+  const order = (a, b) => a.at - b.at;
+  return { notes: notes.sort(order), takes: takes.sort(order) };
+}
+// The two channels of a whole song, for a file. `takes` holds each recording's samples by its name.
+export function render(score, { rate, takes = new Map(), speed = 1, ...how }) {
+  const { plan } = how,
+    length = Math.max(1, Math.round(rate * seconds(plan)));
+  const left = new Float32Array(length),
+    right = new Float32Array(length),
+    slow = new Map();
+  const all = cues(score, { ...how, speed });
+  for (const c of all.takes) {
+    if (!slow.has(c.audio)) slow.set(c.audio, stretched(takes.get(c.audio) ?? new Float32Array(0), speed, rate));
+    const data = slow.get(c.audio),
+      [from, to] = [Math.round(c.from * rate), Math.round(c.at * rate)];
+    const count = Math.min(Math.round(c.length * rate), data.length - from, length - to);
+    const [gl, gr] = [Math.min(1, 1 - c.pan) * c.gain, Math.min(1, 1 + c.pan) * c.gain];
+    for (let j = 0; j < count; j++) {
+      left[to + j] += data[from + j] * gl;
+      right[to + j] += data[from + j] * gr;
+    }
+  }
+  for (const e of all.notes) strike(left, right, rate, e, e.sound, e.pan);
   let peak = 0;
   for (const side of [left, right]) for (const v of side) peak = Math.max(peak, Math.abs(v));
   if (peak > 0.9) for (const side of [left, right]) for (let i = 0; i < length; i++) side[i] *= 0.9 / peak;

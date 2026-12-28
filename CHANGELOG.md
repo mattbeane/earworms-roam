@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.1]
+
+- The engine's newer playback library.
+
 ## [0.6.0]
 
 - Pi writes and reads everything a song now holds: measures of a voice pasted and cleared, tuplets, chords, marks, dynamics, slurs
