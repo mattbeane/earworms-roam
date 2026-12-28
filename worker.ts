@@ -11,6 +11,7 @@ import {
 	nullable,
 	num,
 	obj,
+	oneOf,
 	opt,
 	str,
 	Workspace,
@@ -29,10 +30,14 @@ import {
 	thingTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { aboutThem } from "./about-them.ts";
 import {
 	Done,
 	EDIT_FIELDS,
+	Full,
+	FullAsk,
 	Mode,
+	OptionId,
 	REDRAFT_FIELDS,
 	type Score,
 	Section,
@@ -70,6 +75,16 @@ const INSTRUCTIONS = [
 		"Redraft replaces that voice's notes, so do it before editing them.",
 	`To show alternatives, make a version, edit that, and show it with ${OPEN}: each opens beside the first, so they can ` +
 		"hear one against the other. keep makes the first song be as a version is, as one undoable step there.",
+	"Full songs are whole songs of 2 to 3 minutes, sung and played by a model on this computer, and named A, B, C with parts A1, A2. " +
+		"make_full_songs orders them, only when the person asks (Yolo is asking); each takes about 8 minutes, one after another, and " +
+		"shows up on their page by itself, so don't wait for it. Read full_songs first: it has what they said of each. They " +
+		"talk in parts: 'the hook of A2, the bridge of C6, in the genre of B' is one new option whose parts `use` those, with B's " +
+		"`style` word for word, one key and one tempo; write only what joins them. Match what they describe to the parts' names and " +
+		"words, and say which parts you took. A part is its notes, words and chords: how a band played it is in the sound alone, " +
+		"which you can't hear, so for a riff ask them to sing it, or describe it in the style.",
+	"In a full song the person's own bars go in with `song`, and chords under them that suit their oddest notes. A song of hook " +
+		"alone disappoints: write a B section that contrasts in register, rhythm and harmony, and leads back. Sung lines lie " +
+		"between A2 and F#4 for a man, an octave up for a woman, with a breath at each line's end. Check that every word has its notes.",
 	"You can't hear audio or play the song for the person: they press Play.",
 ].join("\n");
 
@@ -87,6 +102,10 @@ export default defineFacet((_host, self) => {
 			version(here),
 			keep(),
 			mode(),
+			fullSongs(),
+			makeFullSongs(),
+			fullSong(),
+			fullToStaff(here),
 		],
 	});
 	thingHarness(self, SongKind, (things) => ({
@@ -104,6 +123,7 @@ export default defineFacet((_host, self) => {
 						names: held.map(({ thing, song }) => `“${song.name.value}” (\`${thing}\`)`),
 						mode: nearest.song.mode.value,
 						read: agentTool(SongKind.name, "read"),
+						who: aboutThem(),
 					});
 				},
 			},
@@ -326,5 +346,71 @@ function mode() {
 			);
 			return answered({ mode: next });
 		},
+	});
+}
+
+function fullSongs() {
+	return defineTool({
+		name: "full-songs",
+		description:
+			`Reads the full songs made of a song (${SONG_FROM}): each option's style, form, words and chords, how far it is, and ` +
+			"what the person said of it.",
+		parameters: obj({ song: SongId }),
+		structuredOutputSchema: Full,
+		replay: "safe",
+		execute: async ({ song }, _api, context) =>
+			answered(await chord(async (ctx) => (await getThingWith(SongKind, song, "read", ctx)).full({}, ctx), context)),
+	});
+}
+
+function makeFullSongs() {
+	return defineTool({
+		name: "make-full-songs",
+		description:
+			`Has full songs made of a song (${SONG_FROM}), one after another, all or none ordered. A part is the song's own bars ` +
+			"(`song`), a part of an earlier option (`use`) or new (`bars` with `sing`, `answer`, `chords`); what you give beside " +
+			"`song` or `use` replaces that of it. Answers their letters at once; they are ready minutes later.",
+		parameters: obj({ song: SongId, options: arr(FullAsk, { min: 1, max: 6 }) }),
+		structuredOutputSchema: obj({ made: arr(OptionId), full: Full }),
+		execute: async ({ song, options }, _api, context) =>
+			answered(
+				await chord(
+					async (ctx) => (await getThingWith(SongKind, song, "write", ctx)).orderFull({ options }, ctx),
+					context,
+				),
+			),
+	});
+}
+
+function fullSong() {
+	return defineTool({
+		name: "full-song",
+		description:
+			`Stops the making of a full song, or makes it \`again\` (${SONG_FROM}): one that failed in its place, one that is ` +
+			"ready as another option of the same score.",
+		parameters: obj({ song: SongId, option: OptionId, act: oneOf("stop", "again") }),
+		structuredOutputSchema: Full,
+		execute: async ({ song, ...args }, _api, context) =>
+			answered(
+				await chord(async (ctx) => (await getThingWith(SongKind, song, "write", ctx)).actFull(args, ctx), context),
+			),
+	});
+}
+
+function fullToStaff(here: SessionObjects["here"]) {
+	return defineTool({
+		name: "full-song-to-staff",
+		description:
+			`Puts a full song's score (${SONG_FROM}: what is sung with its words, what answers, its chords and form) on a staff, as a ` +
+			`version of the song in your session. Answers \`{ song }\`: the version, to read, edit and show with ${OPEN}.`,
+		parameters: obj({ song: SongId, option: OptionId, title: str({ min: 1, max: 96 }) }),
+		structuredOutputSchema: obj({ song: SongId }),
+		execute: async ({ song, option, title }, _api, context) =>
+			answered({
+				song: await chord(async (ctx) => {
+					const made = await (await getThingWith(SongKind, song, "write", ctx)).staffFull({ option, title }, ctx);
+					return makeAsAgents(here, undefined, SongKind, { name: title, input: { song: made.song } }, ctx);
+				}, context),
+			}),
 	});
 }

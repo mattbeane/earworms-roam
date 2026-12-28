@@ -5,11 +5,10 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { DESKTOP, openPage, owner, SHOTS } from "@earendil-works/pi-roam/v1/testing";
+import { insideOf } from "./inside.ts";
 import { realEngine, SUNG } from "./real-engine.ts";
 
 const ROOT = join(import.meta.dirname, "..");
-
-type FrameTree = { frame: { id: string; url: string }; childFrames?: FrameTree[] };
 
 it("is Earworms' own page, in the app and beside a conversation", async (t) => {
 	const engine = await realEngine(SUNG);
@@ -20,29 +19,7 @@ it("is Earworms' own page, in the app and beside a conversation", async (t) => {
 		await engine.close();
 	});
 	const { browser, server } = page;
-	/** Runs `code` in the engine's page, wherever Pi's shows it, until it answers something true. */
-	const inside = async (code: string): Promise<unknown> => {
-		const end = Date.now() + 10_000;
-		for (;;) {
-			const { frameTree } = (await browser.call("Page.getFrameTree", {})) as { frameTree: FrameTree };
-			const frame = frameTree.childFrames?.find((each) => each.frame.url.startsWith(engine.url));
-			if (frame !== undefined) {
-				const world = (await browser
-					.call("Page.createIsolatedWorld", { frameId: frame.frame.id })
-					.catch(() => undefined)) as { executionContextId: number } | undefined;
-				const said = (await browser
-					.call("Runtime.evaluate", {
-						expression: code,
-						contextId: world?.executionContextId,
-						returnByValue: true,
-					})
-					.catch(() => undefined)) as { result?: { value?: unknown } } | undefined;
-				if (said?.result?.value) return said.result.value;
-			}
-			if (Date.now() > end) assert.fail(`the engine's page never had: ${code}`);
-			await new Promise((resolve) => setTimeout(resolve, 100));
-		}
-	};
+	const inside = insideOf(browser, engine.url);
 	const eventually = async (done: () => Promise<boolean>, what: string) => {
 		const end = Date.now() + 8_000;
 		while (!(await done())) {

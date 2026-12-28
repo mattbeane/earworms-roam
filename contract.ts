@@ -434,6 +434,100 @@ export const RedraftArgs = obj(REDRAFT_FIELDS);
 /** What an edit, an undo or a redo did: `did` is `null` when nothing changed. */
 export const Done = obj({ did: nullable(str()), revision: str() });
 
+/** A full song's letter, and one of its parts: `C`, `C5`. */
+export const OptionId = str({ pattern: "^[A-Z]{1,2}$" });
+const PartId = str({ pattern: "^[A-Z]{1,2}[1-9][0-9]?$" });
+
+/** A full song made of a song: its form with every part's words and chords, how far it is, and what the person said of it. */
+export const FullOption = obj({
+	id: OptionId,
+	name: str(),
+	style: str(),
+	key: str(),
+	bpm: num(),
+	seconds: num(),
+	status: oneOf("waiting", "making", "ready", "failed", "stopped"),
+	progress: described(num(), "0 to 1"),
+	left: described(nullable(num()), "Seconds until it is ready, about"),
+	error: str(),
+	kept: described(
+		nullable(num()),
+		"How much of the person's tune was heard in it, in hundredths. Compare with `chance`: it tells a lost tune, not a good song",
+	),
+	chance: nullable(num()),
+	rating: described(nullable(oneOf("share", "fine", "no")), "The person's: `share` is I'd play it for someone"),
+	note: described(str(), "What the person wrote about it"),
+	parts: arr(
+		obj({
+			part: PartId,
+			name: str(),
+			bars: int(),
+			at: described(num(), "Seconds"),
+			source: described(str(), "`song`: the person's own bars; `C5`: that part; empty: written for it"),
+			words: str(),
+			chords: str(),
+		}),
+	),
+});
+export type FullOption = Static<typeof FullOption>;
+export const Full = obj({ maker: oneOf("ready", "missing"), options: arr(FullOption) });
+export type Full = Static<typeof Full>;
+
+const Tune =
+	"`word@pitch:length` for a note and `z:length` for a rest, lengths in sixteenths: `They@C#4:2 z:2 moun-@F#4:2 " +
+	"tain@E4:6 /`. One syllable to a note; one that goes on ends in a hyphen; `~@D4:2` holds the last over another note; `/` " +
+	"ends a line of the words. Rests fill the part's end";
+
+/** One part of a full song's form, as the agent writes it: the song's own bars, an earlier option's part, or new. */
+export const FullPart = obj({
+	name: described(str({ min: 1, max: 40 }), "Intro, Verse, Chorus, Bridge, Solo, Outro…"),
+	bars: opt(described(int({ min: 1, max: 64 }), "Its length; needed for a new part")),
+	song: opt(
+		described(
+			obj({
+				from_bar: Bar,
+				voice: opt(described(int({ min: 0, max: VOICES_MAX }), "The voice that is sung (1 if left out); 0: none")),
+				answer: opt(described(int({ min: 0, max: VOICES_MAX }), "A voice an instrument plays")),
+				times: opt(described(int({ min: 1, max: 16 }), "How many times over")),
+			}),
+			"The song's own bars, note for note, `bars` of them (else to its end). Never retype the person's tune: use this",
+		),
+	),
+	use: opt(
+		described(PartId, "An earlier option's part, such as `C5`: its notes, words and chords, moved into this key"),
+	),
+	sing: opt(described(str({ max: 8000 }), `What is sung, or replaces what was: ${Tune}`)),
+	answer: opt(
+		described(str({ max: 8000 }), "What an instrument plays between the sung lines, as in `sing`: `@F#4:2`"),
+	),
+	chords: opt(
+		described(
+			str({ max: 2000 }),
+			"`F#m7 | Bm7 Dmaj7:8 C#7:12`: bars by `|`, a later chord with the sixteenth of the bar it starts at (else they share " +
+				"the bar evenly). Fewer bars than the part has go round again. Replaces the chords it had",
+		),
+	),
+	words: opt(
+		described(
+			str({ max: 2000 }),
+			"The lyrics as sung, `/` between lines, where the notes' syllables don't spell them right. Same number of syllables",
+		),
+	),
+});
+
+export const FullAsk = obj({
+	name: described(str({ min: 1, max: 60 }), "What it is, in a few words: Noir neo-soul"),
+	style: described(
+		str({ min: 1, max: 1500 }),
+		"What it sounds like, for the model that plays it: genre, singer and delivery, instruments and what each does, groove, " +
+			"room, mood. No artists' names, and no tempo or key. For another option's sound, give its `style` word for word",
+	),
+	key: described(str({ pattern: "^[A-G][#b]?m?$" }), "F#m, Bb…; the song's own bars are not moved, so it is theirs"),
+	bpm: num({ min: 45, max: 200 }),
+	parts: arr(FullPart, { min: 1, max: 40 }),
+});
+export type FullAsk = Static<typeof FullAsk>;
+
 export const SongView = earwormsPlugin.view("song");
 
 export const SongKind = earwormsPlugin.thing("song", {
@@ -459,16 +553,37 @@ export const SongKind = earwormsPlugin.thing("song", {
 		version: method(obj({ title: Name }), obj({ song: str() })),
 		/** Makes the song this is a version of be as this one is, as one step of that song's history. */
 		keep: method(obj({}), Done),
+		/** The full songs made of it. */
+		full: method(obj({}), Full),
+		/** Has full songs made, one after another; answers their letters. */
+		orderFull: method(obj({ options: arr(FullAsk, { min: 1, max: 6 }) }), obj({ made: arr(OptionId), full: Full })),
+		/** `again` makes one that failed; one that is ready is played anew as another option. */
+		actFull: method(obj({ option: OptionId, act: oneOf("stop", "again") }), Full),
+		/** Puts an option's notes, words and chords on a staff, as a version of the song; answers the engine's id for that. */
+		staffFull: method(obj({ option: OptionId, title: Name }), obj({ song: str() })),
 	},
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["song", "history", "mode", "look", "take"],
+			gives: ["song", "history", "mode", "look", "take", "full"],
 			atLeast: viewer,
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["read", "edit", "put", "redraft", "undo", "redo", "setMode", "version", "keep"],
+			gives: [
+				"read",
+				"edit",
+				"put",
+				"redraft",
+				"undo",
+				"redo",
+				"setMode",
+				"version",
+				"keep",
+				"orderFull",
+				"actFull",
+				"staffFull",
+			],
 			atLeast: participant,
 		},
 	},
@@ -571,5 +686,7 @@ export const Library = earwormsPlugin.remote("library", {
 		open: method(obj({ song: EngineSong }), Opened),
 		/** Opens a song and asks its agent to take it three ways. */
 		extrapolate: method(obj({ song: EngineSong, requestId: str({ min: 8, max: 64 }) }), Opened),
+		/** Opens a song and asks its agent for three full songs of it, `steer` being what the person said about them. */
+		yolo: method(obj({ song: EngineSong, steer: str({ max: 500 }), requestId: str({ min: 8, max: 64 }) }), Opened),
 	},
 });

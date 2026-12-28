@@ -39,6 +39,10 @@ export default defineFacet((host) => {
 				redo: (args, ctx) => link.redo(args, ctx),
 				version: (args, ctx) => link.version(args, ctx),
 				keep: (args, ctx) => link.keep(args, ctx),
+				full: (args, ctx) => link.full(args, ctx),
+				orderFull: (args, ctx) => link.orderFull(args, ctx),
+				actFull: (args, ctx) => link.actFull(args, ctx),
+				staffFull: (args, ctx) => link.staffFull(args, ctx),
 				setMode: async ({ mode: next }, ctx) => {
 					await mode.update(() => next, ctx);
 					return null;

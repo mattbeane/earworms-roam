@@ -29,13 +29,15 @@ export function onThisMac(): boolean {
 	return /^(localhost|127\.0\.0\.1|.+\.localhost)$/.test(location.hostname);
 }
 
-/** What the page asks of Pi: a song's session, or that and Pi taking it three ways. */
-function askedBy(data: unknown): { extrapolate: boolean; song: string } | undefined {
+/** What the page asks of Pi: a song's session, or that and Pi taking it three ways or making full songs of it. */
+type Asked = { readonly what: "work" | "extrapolate" | "yolo"; readonly song: string; readonly steer: string };
+
+function askedBy(data: unknown): Asked | undefined {
 	if (typeof data !== "object" || data === null) return undefined;
-	const { earworms, song } = data as { earworms?: unknown; song?: unknown };
+	const { earworms, song, steer } = data as { earworms?: unknown; song?: unknown; steer?: unknown };
 	if (typeof song !== "string" || !/^(main|[0-9a-f]{12})$/.test(song)) return undefined;
-	return earworms === "work" || earworms === "extrapolate"
-		? { extrapolate: earworms === "extrapolate", song }
+	return earworms === "work" || earworms === "extrapolate" || earworms === "yolo"
+		? { what: earworms, song, steer: typeof steer === "string" ? steer.slice(0, 500) : "" }
 		: undefined;
 }
 
@@ -68,11 +70,14 @@ export function EngineFrame(props: {
 		if (asked === undefined || library === undefined) return;
 		const opened = await action.run(
 			(ctx): Promise<Static<typeof Opened>> =>
-				asked.extrapolate
-					? library.extrapolate({ song: asked.song, requestId: uuidv7() }, ctx)
-					: library.open({ song: asked.song }, ctx),
+				asked.what === "yolo"
+					? library.yolo({ song: asked.song, steer: asked.steer, requestId: uuidv7() }, ctx)
+					: asked.what === "extrapolate"
+						? library.extrapolate({ song: asked.song, requestId: uuidv7() }, ctx)
+						: library.open({ song: asked.song }, ctx),
 		);
-		if (opened.kind !== "done") return;
+		// Beside the conversation it was asked in, there is nowhere else to go.
+		if (opened.kind !== "done" || (asked.what === "yolo" && place === "session")) return;
 		const { workspace, thing } = opened.value;
 		links.open({ kind: "workspace", workspace }, { kind: "app", app: CodingApp, piece: ["~thing", thing] });
 	});

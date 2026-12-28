@@ -144,6 +144,8 @@ it("lets a Viewer see and play, not edit", async () => {
 	await k.role(k.pi, score, { kind: "person", person: ann.person }, "viewer");
 	await holding(async (ref, ctx) => {
 		assert.equal((await ref.look!({}, ctx)).kind, "ready");
+		assert.deepEqual((await ref.full!({}, ctx)).options, []);
+		assert.equal(ref.orderFull, undefined);
 		assert.deepEqual([ref.edit, ref.undo, ref.redo, ref.setMode], [undefined, undefined, undefined, undefined]);
 	});
 });
@@ -193,5 +195,44 @@ it("starts a new song of its own when none is named", async () => {
 	await k.holding(ann, k.pi, fresh, async (ref, ctx) => {
 		const song = await ref.look!({}, ctx);
 		assert.ok(song.kind === "ready" && song.song !== "main" && song.score.parts.length === 0);
+	});
+});
+
+it("has full songs made, one of parts of another, and puts one on a staff", async () => {
+	const style = "dry funk trio";
+	const hook = { name: "Hook", song: { from_bar: 1, times: 4 }, chords: "C | F G" };
+	const bridge = { name: "Bridge", bars: 4, sing: "Pass@A4:8 them@G4:8", chords: "Am" };
+	const ask = { name: "Funk", style, key: "C", bpm: 120, parts: [hook, bridge] };
+	await holding(async (ref, ctx) => {
+		const { made } = await ref.orderFull!({ options: [ask] }, ctx);
+		assert.deepEqual(made, ["A"]);
+		const mixed = { ...ask, name: "Both", key: "D", parts: [{ name: "Middle", use: "A2" }, { ...hook }] };
+		assert.deepEqual((await ref.orderFull!({ options: [mixed] }, ctx)).made, ["B"]);
+		let full = await ref.full!({}, ctx);
+		while (full.options.some(({ status }) => status !== "ready")) {
+			assert.ok(!full.options.some(({ status }) => status === "failed"), JSON.stringify(full));
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			full = await ref.full!({}, ctx);
+		}
+		const [first, second] = full.options;
+		assert.deepEqual(
+			first!.parts.map(({ part, source, words }) => [part, source, words.split("\n")[0]]),
+			[
+				["A1", "song", "Eat your peas"],
+				["A2", "", "Pass them"],
+			],
+		);
+		assert.deepEqual([second!.parts[0]!.source, second!.parts[0]!.chords.slice(0, 2)], ["A2", "Bm"]);
+		await assert.rejects(
+			ref.orderFull!({ options: [{ ...ask, parts: [{ name: "What", use: "Q9" }] }] }, ctx),
+			/no part Q9/,
+		);
+		const { song } = await ref.staffFull!({ option: "B", title: "Peas, both" }, ctx);
+		const { score: staff } = await engine.score(song);
+		assert.deepEqual(
+			[staff.title, staff.bars, staff.sections.map(({ name }) => name)],
+			["Peas, both", 8, ["Middle", "Hook"]],
+		);
+		assert.deepEqual((await engine.score()).score, SONG);
 	});
 });

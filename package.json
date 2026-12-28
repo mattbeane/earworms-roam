@@ -1,11 +1,12 @@
 {
 	"name": "beane-earworms",
-	"version": "0.6.1",
+	"version": "0.7.0",
 	"description": "Your songs in Pi: dump voice memos and lines, see and play them as notation, and develop them with your session's agent, on a local Earworms engine.",
 	"keywords": [
 		"pi-roam-plugin"
 	],
 	"license": "MIT",
+	"repository": "github:mattbeane/earworms-roam",
 	"type": "module",
 	"exports": {
 		"./contract": "./contract.ts"

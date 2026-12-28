@@ -6,8 +6,14 @@ library of an Earworms engine running on the same Mac. The engine keeps the note
 
 ## Use it
 
-1. Open `Earworms.command`, so the engine answers at `http://127.0.0.1:4177`.
-2. Open **Earworms** from Home.
+1. Get [Earworms](https://github.com/mattbeane/earworms) and open its `Earworms.command`, so the engine answers at
+   `http://127.0.0.1:4177`. Its README lists what it needs.
+2. Get this plugin, then install it from the Plugins page (**Add plugin**) or a terminal:
+   `git clone https://github.com/mattbeane/earworms-roam && pi-roam plugin install ./earworms-roam`.
+3. Open **Earworms** from Home.
+4. To have full songs made, install ACE Music Flash as the engine's README says.
+5. Tell Pi who it's writing with, in your own words, in `~/.config/earworms/about-me.md`: what you play, what shaped your ears.
+   Two lines do.
 
 **On the Mac that runs the engine,** the app and a song's pane are Earworms' own page, live: the one Chrome shows at the
 engine's address, with everything it has. Its README says how to use it. Inside Pi, **All songs** has two more buttons:
@@ -17,6 +23,11 @@ changes shows in the page within a second, and Undo there takes it back.
 **Anywhere else** (a phone, another computer) the engine's page can't be reached, so the plugin's own views stand in: a list
 to sing, drop and type into, and a staff with the same gestures and keys. People who may only look at a song get that staff
 too, to play and not to change.
+
+**Yolo** makes three full songs of whatever a song is so far, with a word of steer if you have one. Pi writes them around your
+hook; ACE Music Flash plays them on your Mac for free, at some eight minutes each. Listen, say what you think on their cards,
+and then tell Pi what to do with the parts: "the hook of A2, the verse of D3, keep the bridge of C6, and do it all in A's genre."
+That is the next option.
 
 **A draft is a guess.** Rhythm is only as right as the tempo, and a melody sung alone often reads at half or double. Tap
 along to the recording and draft it again, or tell Pi the tempo. Ask Pi for Workshop, where it hands the music back to you,

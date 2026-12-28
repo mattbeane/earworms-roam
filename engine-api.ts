@@ -2,7 +2,7 @@
 // knows, so a newer engine's extra ones never break a schema.
 
 import type { Static } from "@earendil-works/pi-roam/v1";
-import type { About, LibrarySong, Score, Shelf, Song } from "./contract.ts";
+import type { About, Full, FullAsk, LibrarySong, Score, Shelf, Song } from "./contract.ts";
 
 const ANSWER_MS = 20_000;
 /** A long recording takes a while to listen to. */
@@ -100,6 +100,55 @@ export async function importWaiting(url: string, id: string): Promise<TakenIn> {
 function takenIn(answer: unknown): TakenIn {
 	const { song, title, known } = answer as TakenIn;
 	return { song, title, known };
+}
+
+export async function fullOf(url: string, song: string): Promise<Full> {
+	return full(await request(url, "GET", `/api/songs/${song}/full`));
+}
+
+export async function orderFull(url: string, song: string, options: readonly FullAsk[]) {
+	const answer = await request(url, "POST", `/api/songs/${song}/full`, { options });
+	return { made: (answer as { made: string[] }).made, full: full(answer) };
+}
+
+export async function actFull(url: string, song: string, option: string, act: "stop" | "again"): Promise<Full> {
+	return full(await request(url, "POST", `/api/songs/${song}/full/${option}/${act}`, {}));
+}
+
+export async function staffFull(url: string, song: string, option: string, title: string): Promise<string> {
+	return ((await request(url, "POST", `/api/songs/${song}/full-staff/${option}`, { title })) as { song: string }).song;
+}
+
+function full(answer: unknown): Full {
+	const { maker, options } = answer as Full;
+	return {
+		maker,
+		options: options.map((o) => ({
+			id: o.id,
+			name: o.name,
+			style: o.style,
+			key: o.key,
+			bpm: o.bpm,
+			seconds: o.seconds,
+			status: o.status,
+			progress: o.progress,
+			left: o.left,
+			error: o.error,
+			kept: o.kept,
+			chance: o.chance,
+			rating: o.rating,
+			note: o.note,
+			parts: o.parts.map(({ part, name, bars, at, source, words, chords }) => ({
+				part,
+				name,
+				bars,
+				at,
+				source,
+				words,
+				chords,
+			})),
+		})),
+	};
 }
 
 /** A recording's WAV, base64; `undefined` for one the engine doesn't have. */

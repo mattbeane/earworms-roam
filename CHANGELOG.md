@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0]
+
+- Yolo: Pi writes three full songs around a song's hook, and ACE Music Flash sings and plays them on this computer. They show up
+  under the staff, part by part.
+- Pi reads what you said of them, and scores the parts you name ("the hook of A2, the bridge of C6, in B's style") together as
+  the next one, or puts one on a staff.
+- Who you are as a musician is yours to say, in `~/.config/earworms/about-me.md`.
+
 ## [0.6.1]
 
 - The engine's newer playback library.

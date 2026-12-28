@@ -3,7 +3,8 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { createServer as httpServer, type Server } from "node:http";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -102,6 +103,7 @@ export async function realEngine(score: Score = SONG): Promise<Engine> {
 	await writeFile(join(data, "score.json"), JSON.stringify(score));
 	await writeFile(join(data, TAKE), toneWav());
 	const inbox = join(data, "inbox");
+	const flash = await pretendFlash();
 	const port = await freePort();
 	const url = `http://127.0.0.1:${port}`;
 	let child: ChildProcess | undefined;
@@ -117,6 +119,9 @@ export async function realEngine(score: Score = SONG): Promise<Engine> {
 				EARWORMS_INBOX: inbox,
 				EARWORMS_VOICE_MEMOS: join(data, "none"),
 				PYTHONDONTWRITEBYTECODE: "1",
+				// Never the real one: it takes minutes, and all the memory there is.
+				EARWORMS_FLASH: process.execPath,
+				EARWORMS_FLASH_URL: `http://127.0.0.1:${(flash.address() as AddressInfo).port}`,
 			},
 			stdio: "ignore",
 		});
@@ -156,6 +161,8 @@ export async function realEngine(score: Score = SONG): Promise<Engine> {
 		start,
 		close: async () => {
 			await stop();
+			flash.close();
+			flash.closeAllConnections();
 			await rm(data, { recursive: true, force: true });
 		},
 	};
@@ -170,4 +177,23 @@ function freePort(): Promise<number> {
 			server.close(() => resolve(typeof address === "object" && address !== null ? address.port : 0));
 		});
 	});
+}
+
+/** ACE Music Flash's service as far as the engine speaks to it: every song is ready at once, and is the same tone. */
+async function pretendFlash(): Promise<Server> {
+	const events = [{ seq: 1, event: "audio", start: 0, end: 480_000, sample_rate: 48_000 }];
+	const server = httpServer((request, response) => {
+		request.resume();
+		const path = request.url ?? "";
+		if (path.endsWith("/mp3")) return response.end(toneWav(24_000, 4));
+		response.setHeader("Content-Type", "application/json");
+		const answer = path.startsWith("/api/info")
+			? { readiness: "ready" }
+			: path.includes("/events")
+				? { events: path.endsWith("since=0") ? events : [], status: "complete" }
+				: { id: "one" };
+		response.end(JSON.stringify(answer));
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	return server;
 }

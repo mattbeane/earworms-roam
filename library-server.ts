@@ -30,7 +30,7 @@ import {
 	songOf,
 	takeOf,
 } from "./engine-api.ts";
-import { EXTRAPOLATE } from "./partner.ts";
+import { EXTRAPOLATE, yolo } from "./partner.ts";
 import { earwormsPlugin } from "./plugin.ts";
 import { missing, refusal, refused } from "./song-server.ts";
 import { EarwormsStore } from "./store.ts";
@@ -97,6 +97,25 @@ export function serveLibrary(host: FacetHost<PiRoamPrincipal>): void {
 				opening = turn.catch(() => undefined);
 				return turn;
 			};
+			/** Opens a song and says `text` to its agent, as the person who pressed for it, from their own signed-in call. */
+			const told = async (song: string, text: string, requestId: string, ctx: Ctx<PiRoamPrincipal>) => {
+				const { person, name } = personOf(ctx);
+				const place = await opened(song, ctx);
+				await runtime.value.host.root(
+					async (root) =>
+						(await root.get(SessionControl, { session: sessionOf(place.workspace) })).send(
+							{
+								text,
+								author: { kind: "person", person, name },
+								requestId: `${song}:${requestId}`,
+								whenBusy: "followUp",
+							},
+							root,
+						),
+					ctx,
+				);
+				return place;
+			};
 			return {
 				shelf: self.get(Follower, {}).shelf,
 				scrap: async ({ text }) => {
@@ -130,25 +149,8 @@ export function serveLibrary(host: FacetHost<PiRoamPrincipal>): void {
 				score: async ({ song }) => (await songOf(url, song).catch(refusal)).score,
 				take: async ({ audio }) => (await takeOf(url, audio)) ?? missing(audio),
 				open: ({ song }, ctx) => opened(song, ctx),
-				extrapolate: async ({ song, requestId }, ctx) => {
-					const { person, name } = personOf(ctx);
-					const place = await opened(song, ctx);
-					// As the person who pressed it, from their own signed-in call.
-					await runtime.value.host.root(
-						async (root) =>
-							(await root.get(SessionControl, { session: sessionOf(place.workspace) })).send(
-								{
-									text: EXTRAPOLATE,
-									author: { kind: "person", person, name },
-									requestId: `${song}:${requestId}`,
-									whenBusy: "followUp",
-								},
-								root,
-							),
-						ctx,
-					);
-					return place;
-				},
+				extrapolate: ({ song, requestId }, ctx) => told(song, EXTRAPOLATE, requestId, ctx),
+				yolo: ({ song, steer, requestId }, ctx) => told(song, yolo(steer), requestId, ctx),
 			};
 		},
 		{ admit: admitOwner },

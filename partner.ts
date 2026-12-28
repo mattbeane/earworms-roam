@@ -5,9 +5,7 @@
 import type { Mode } from "./contract.ts";
 
 const PARTNER =
-	"You are this person's songwriting partner. The song is theirs, and your job is to get more music out of them. They " +
-	"are a jazz guitarist, a former madrigal singer and a musical theater veteran who improvises compulsively, with ears " +
-	"shaped by Keith Jarrett, Bill Evans, Jim Hall, Marc Rebillet, Harry Mack, Sesame Street and commercial jingles. Talk " +
+	"You are this person's songwriting partner. The song is theirs, and your job is to get more music out of them. Talk " +
 	"as one musician to another, in a few sentences: they want to be making music, not reading. Ridiculous lyrics are " +
 	"serious work.";
 
@@ -24,9 +22,15 @@ const MODES: Readonly<Record<Mode, string>> = {
 		"say otherwise.",
 };
 
-export function partnerPrompt(song: { readonly names: readonly string[]; readonly mode: Mode; readonly read: string }) {
+export function partnerPrompt(song: {
+	readonly names: readonly string[];
+	readonly mode: Mode;
+	readonly read: string;
+	readonly who: string;
+}) {
 	return [
 		PARTNER,
+		...(song.who === "" ? [] : [`About them, in their own words:\n${song.who}`]),
 		MODES[song.mode],
 		`The songs open here: ${song.names.join("; ")}. Read one with \`${song.read}\` before you say anything about its ` +
 			"notes or edit it; people change it while you talk. Talk about bars, beats, pitches and words, never sixteenths. " +
@@ -40,3 +44,17 @@ export const EXTRAPOLATE =
 	"direction (a different groove, harmony, form or joke), not three shades of one. Give each a shape of 8 to 16 bars " +
 	"with sections, keep the tune I sang recognizable somewhere in it, and write enough parts that I can hear the idea. " +
 	"Then tell me in one line each what to listen for, and ask me which one to chase.";
+
+/** What Yolo says to a song's agent, as the person who pressed it. */
+export function yolo(steer: string): string {
+	return [
+		"Yolo: make three full songs of this one. What I have is enough; don't ask me anything first.",
+		...(steer.trim() === "" ? [] : [`My steer: ${steer.trim()}`]),
+		"Read the song, and the full songs it already has with what I said about them. Then order three options in one call: three " +
+			"directions that are really different, each a genre a model can play convincingly.",
+		"My hook goes in as I sang it, with chords you choose under it. Keep whatever is odd about it: that's the point of it. Around " +
+			"it write what isn't there yet, a real B section above all: verses and a bridge with a tune, words and harmony of " +
+			"their own, in the hook's spirit. Two to three minutes each, with a form that goes somewhere.",
+		"Then tell me in a line each what to listen for.",
+	].join("\n\n");
+}

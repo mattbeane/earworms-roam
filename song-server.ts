@@ -3,11 +3,13 @@
 // (`inTurn`), whichever thing shows it; a write names the revision it read, so the engine refuses one that would undo somebody's edit (409).
 
 import {
+	arr,
 	BACKGROUND_CONTEXT,
 	type FacetHost,
 	invalid,
 	method,
 	obj,
+	oneOf,
 	type PiRoamPrincipal,
 	reportError,
 	str,
@@ -15,7 +17,10 @@ import {
 import {
 	Done,
 	EditArgs,
+	Full,
+	FullAsk,
 	History,
+	OptionId,
 	PutArgs,
 	packed,
 	RedraftArgs,
@@ -25,15 +30,19 @@ import {
 	unpacked,
 } from "./contract.ts";
 import {
+	actFull,
 	EngineError,
 	engineUrl,
+	fullOf,
 	isUnreachable,
 	newSong,
+	orderFull,
 	putScore,
 	type Ready,
 	redraft,
 	revisionOf,
 	songOf,
+	staffFull,
 	takeOf,
 } from "./engine-api.ts";
 import { messages } from "./messages.ts";
@@ -56,6 +65,10 @@ export const SongLink = earwormsPlugin.local("song-link", {
 		redo: method(obj({}), Done),
 		version: method(obj({ title: str() }), obj({ song: str() })),
 		keep: method(obj({}), Done),
+		full: method(obj({}), Full),
+		orderFull: method(obj({ options: arr(FullAsk) }), obj({ made: arr(OptionId), full: Full })),
+		actFull: method(obj({ option: OptionId, act: oneOf("stop", "again") }), Full),
+		staffFull: method(obj({ option: OptionId, title: str() }), obj({ song: str() })),
 	},
 });
 
@@ -229,6 +242,12 @@ export function serveSongs(host: FacetHost<PiRoamPrincipal>): void {
 					if (home === null) throw refused("this isn't a version of another song");
 					return inLane(home, () => keepAs(home, now));
 				}),
+			full: async () => fullOf(url, (await inTurn(current)).now.song).catch(refusal),
+			orderFull: async ({ options }) => orderFull(url, (await inTurn(current)).now.song, options).catch(refusal),
+			actFull: async ({ option, act }) => actFull(url, (await inTurn(current)).now.song, option, act).catch(refusal),
+			staffFull: async ({ option, title }) => ({
+				song: await staffFull(url, (await inTurn(current)).now.song, option, title).catch(refusal),
+			}),
 		};
 
 		/** Song `home` as `now` is, but for its name. */
